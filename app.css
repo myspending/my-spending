@@ -609,19 +609,29 @@ body.wide #tabbar{left:50%;right:auto;transform:translateX(-50%);width:520px;max
 
 /* ---------------- opening animation ----------------
  * Only when the app starts fresh (after it was swiped away), never when you come back to it. In the card's color.
- * "card": the screen shrinks into the card on Home and the name lands on the card's logo.
- * "letters": the name appears letter by letter, then the screen slides up. */
+ * "writing" (default): the big name is written letter by letter, then everything moves up and the app shows.
+ * "card": the screen shrinks into the card on Home and the name lands on the card's logo. */
 #splash{display:none}
-html.app-open #splash{position:fixed;inset:0;z-index:300;display:block;pointer-events:none;animation:spSafe 0s linear 4s forwards}
+html.app-open #splash{position:fixed;inset:0;z-index:300;display:block;pointer-events:none;animation:spSafe 0s linear 5s forwards}
 #spCard{position:fixed;left:0;top:0;width:100%;height:100%;margin:0;border-radius:0;box-shadow:none;transition:none}
-html[data-splash="letters"] #spCard{box-shadow:0 14px 40px rgba(0,0,0,.35)}
+html[data-splash="writing"] #spCard{box-shadow:0 14px 40px rgba(0,0,0,.35)}
 .sp-name{position:fixed;left:50%;top:50%;z-index:2;transform:translate(-50%,-50%);transform-origin:0 0;color:#fff;white-space:nowrap;
   font-size:clamp(44px,12vw,68px);font-weight:600;line-height:1.04;letter-spacing:-.01em}
 .sp-name .w{display:block}
 .sp-name i{font-style:normal}
+.sp-name b{font-weight:inherit}
 html[data-card="pearl"] .sp-name{color:#1C1C22}
 html[data-card="rose"] .sp-name{color:#3A2320}
-html.app-open[data-splash="letters"] .sp-name i{display:inline-block;opacity:0;transform:translateY(.5em) scale(.9);
-  animation:spRise .36s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--d) * 34ms + 60ms)}
-@keyframes spRise{to{opacity:1;transform:none}}
+/* writing: a pen line moves along each letter as it appears */
+html[data-splash="writing"] .sp-name{font-size:clamp(62px,17.5vw,112px);letter-spacing:-.025em;line-height:1.02;transform-origin:50% 50%}
+html[data-splash="writing"] .sp-name i{position:relative;display:inline-block}
+html[data-splash="writing"] .sp-name b{display:inline-block;clip-path:inset(-30% 100% -30% -10%)}
+html[data-splash="writing"] .sp-name i::after{content:'';position:absolute;top:14%;bottom:6%;left:0;width:.055em;border-radius:.03em;background:currentColor;opacity:0}
+html[data-splash="writing"] #splash.go .sp-name b{animation:spWrite 80ms linear forwards;animation-delay:calc(var(--d) * 80ms)}
+html[data-splash="writing"] #splash.go .sp-name i::after{animation:spPen 80ms linear forwards;animation-delay:calc(var(--d) * 80ms)}
+@keyframes spWrite{from{clip-path:inset(-30% 100% -30% -10%)}to{clip-path:inset(-30% -12% -30% -10%)}}
+@keyframes spPen{0%{left:0;opacity:1}99%{left:100%;opacity:1}100%{left:100%;opacity:0}}
 @keyframes spSafe{to{opacity:0;visibility:hidden}}
+/* no scroll bars anywhere (pages still scroll as usual) */
+html,body,*{scrollbar-width:none}
+::-webkit-scrollbar{display:none;width:0;height:0}

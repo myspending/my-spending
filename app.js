@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 
-const VERSION = '2.0.9';
+const VERSION = '2.1.0';
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -301,7 +301,7 @@ const DEF_CATS = [
 ];
 const defSettings = () => ({
   lastBackupAt: null, snoozeUntil: 0, changedAt: 0,
-  cardColor: 'sapphire', appearance: 'auto', hideCats: false, splash: 'card',
+  cardColor: 'sapphire', appearance: 'auto', hideCats: false, intro: 'writing',
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
@@ -334,7 +334,7 @@ function normSettings(st) {
   d.changedAt = num(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
-  if (['card', 'letters', 'off'].includes(st.splash)) d.splash = st.splash;
+  if (['writing', 'card', 'off'].includes(st.intro)) d.intro = st.intro;
   d.hideCats = !!st.hideCats;
   if (okCode(st.mainCurrency)) d.mainCurrency = st.mainCurrency;
   if (Array.isArray(st.favorites)) { const f = st.favorites.filter(okCode).slice(0, 12); if (f.length) d.favorites = Array.from(new Set(f)); }
@@ -1666,7 +1666,7 @@ TABS.settings = () => {
       ${r('cardColor', 'palette', '#007AFF', 'Card color', esc(cc[1]), `<span class="swatch k-${cc[0]}"></span>`)}
       <div class="row set">${setIcon('moon', '#5856D6')}<span class="row-b"><span class="row-t">Appearance</span></span></div>
       <div class="seg in-list">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-act="appear" data-v="${k}" aria-pressed="${st.appearance === k}">${l}</button>`).join('')}</div>
-      ${r('splashPick', 'sparkles', '#AF52DE', 'Opening animation', ({ card: 'Card', letters: 'Letters', off: 'Off' })[st.splash] || 'Card')}</div>` +
+      ${r('splashPick', 'sparkles', '#AF52DE', 'Opening animation', ({ writing: 'Writing', card: 'Card', off: 'Off' })[st.intro] || 'Writing')}</div>` +
     groupLabel('Money') + `<div class="list">
       ${r('categories', 'tagI', '#FF9500', 'Categories', String(S.categories.length))}
       ${r('mainCur', 'coins', '#34C759', 'Main currency', esc(st.mainCurrency))}
@@ -3365,13 +3365,13 @@ const A = {
   cardColor() { go('cardColor'); },
   setCard(el) { S.settings.cardColor = el.dataset.c; persist(); refresh(); },
   splashPick() {
-    const v = S.settings.splash;
+    const v = S.settings.intro;
     const opt = (k, title, sub) => `<button class="row set" data-act="splashSet" data-v="${k}"><span class="row-b"><span class="row-t">${title}</span><span class="row-s">${sub}</span></span>${v === k ? `<span class="ck">${ic('check', 18, 2.6)}</span>` : ''}</button>`;
     openSheet(`${head('Opening animation', 'Plays when the app starts fresh (after you swipe it away), in your card\u2019s color. Tap one to see it.')}
-      <div class="list">${opt('card', 'Card', 'The screen shrinks into your card')}${opt('letters', 'Letters', 'The name appears letter by letter')}${opt('off', 'Off', 'Opens straight away')}</div>`, { kind: 'splash' });
+      <div class="list">${opt('writing', 'Writing', 'The name is written, then moves up')}${opt('card', 'Card', 'The screen shrinks into your card')}${opt('off', 'Off', 'Opens straight away')}</div>`, { kind: 'splash' });
   },
   splashSet(el) {
-    S.settings.splash = el.dataset.v;
+    S.settings.intro = el.dataset.v;
     persist();
     if (el.dataset.v === 'off') { closeAll(); refresh(); toast('Opening animation is off'); return; }
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -3587,20 +3587,25 @@ function registerSW() {
 }
 /* ---------------- opening animation ----------------
  * Shown on a fresh start only (a new page load of the Home Screen app), never when you come back to it. */
-const SPLASH_HOLD = { card: 480, letters: 780 };   // ms from the start before it moves on
+const SPLASH_CARD_HOLD = 480;   // card: ms from the start before the screen shrinks
+const SPLASH_WRITE_MS = 960;    // writing: the name is written (10 letters) and stays a moment, then it all moves up
 function playSplash(t0 = 0) {
   const el = $('#splash');
   if (!el) return;
   if (!splashOn) { el.remove(); return; }
-  const style = document.documentElement.getAttribute('data-splash') === 'letters' ? 'letters' : 'card';
+  const style = document.documentElement.getAttribute('data-splash') === 'card' ? 'card' : 'writing';
   const done = () => { el.remove(); document.documentElement.classList.remove('app-open'); splashOn = false; applyTheme(); };
+  const run = fn => { splashOn = false; applyTheme(); try { if (!el.animate) throw new Error('no animations'); fn(el, done); } catch (e) { done(); } };
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    setTimeout(() => {
-      splashOn = false; applyTheme();               // status bar back to normal as the app shows
-      try { if (!el.animate) throw new Error('no animations'); (style === 'letters' ? splashLetters : splashCard)(el, done); }
-      catch (e) { done(); }
-    }, Math.max(0, SPLASH_HOLD[style] - (performance.now() - t0)));
+    if (style === 'writing') { el.classList.add('go'); setTimeout(() => run(splashUp), SPLASH_WRITE_MS); }
+    else setTimeout(() => run(splashCard), Math.max(0, SPLASH_CARD_HOLD - (performance.now() - t0)));
   }));
+}
+// writing: everything moves up and away; the name a little faster than the background
+function splashUp(el, done) {
+  const name = el.querySelector('.sp-name'), ease = 'cubic-bezier(.65,0,.35,1)';
+  if (name) name.animate([{ transform: 'translate(-50%, -50%)', opacity: 1 }, { transform: 'translate(-50%, calc(-50% - 110px))', opacity: .5 }], { duration: 460, easing: ease, fill: 'forwards' });
+  el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], { duration: 460, easing: ease, fill: 'forwards' }).onfinish = done;
 }
 // the screen shrinks into the card on Home; the name lands on the card's logo; then the real card shows
 function splashCard(el, done) {
@@ -3620,12 +3625,9 @@ function splashCard(el, done) {
   name.animate([{ transform: 'translate(0px, 0px) scale(1)' }, { transform: `translate(${g.left - n.left}px, ${g.top - n.top}px) scale(${sc})` }], o);
   el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: D - 60, easing: 'ease-out', fill: 'forwards' }).onfinish = done;
 }
-// the letters are already up (CSS); the screen slides away
-function splashLetters(el, done) {
-  el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], { duration: 460, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' }).onfinish = done;
-}
+const SPLASH_LETTERS = [['m',0],['y',1],['s',2.6],['p',3.6],['e',4.6],['n',5.6],['d',6.6],['i',7.6],['n',8.6],['g',9.6]];   // letter, when the pen reaches it
 const splashHTML = () => `<div id="splash" aria-hidden="true"><div id="spCard" class="mc k-${S.settings.cardColor}"><span class="holo"></span></div><div class="sp-name">`
-  + ['my', 'spending'].map((w, wi) => `<span class="w">${[...w].map((ch, k) => `<i style="--d:${(wi ? 2 : 0) + k}">${ch}</i>`).join('')}</span>`).join('') + '</div></div>';
+  + [SPLASH_LETTERS.slice(0, 2), SPLASH_LETTERS.slice(2)].map(w => `<span class="w">${w.map(([ch, d]) => `<i style="--d:${d}"><b>${ch}</b></i>`).join('')}</span>`).join('') + '</div></div>';
 // play it now (from Settings), on Home, as it looks when the app starts
 function splashPreview() {
   closeAll();
@@ -3634,7 +3636,7 @@ function splashPreview() {
   const old = $('#splash');
   if (old) old.remove();
   const h = document.documentElement;
-  h.setAttribute('data-splash', S.settings.splash);
+  h.setAttribute('data-splash', S.settings.intro);
   h.classList.add('app-open');
   document.body.insertAdjacentHTML('afterbegin', splashHTML());
   splashOn = true; applyTheme();
