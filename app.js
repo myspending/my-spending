@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 
-const VERSION = '2.0.0';
+const VERSION = '2.0.2';
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -1941,10 +1941,15 @@ async function ghRestore() {
   }
 }
 
-/* ---------------- import from another app (CSV or PDF) ---------------- */
+/* ---------------- import from another app (CSV or PDF) ----------------
+ * Reads exports from other spending apps: finds the date, amount, category, note and currency columns
+ * (English or Arabic headers, or by looking at the values), skips income and transfers, creates missing
+ * categories with the same names, puts entries into existing periods or new monthly periods, skips
+ * entries that are already in the app, and can be undone. */
 let importState = null;
 const AR_DIGITS = /[\u0660-\u0669\u06f0-\u06f9]/g;
-const toAscii = s => String(s == null ? '' : s).replace(AR_DIGITS, d => String((d.charCodeAt(0) & 0xF) % 10)).replace(/\u066b/g, '.').replace(/\u066c/g, ',');
+const BIDI = /[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const toAscii = s => String(s == null ? '' : s).replace(BIDI, '').replace(AR_DIGITS, d => String((d.charCodeAt(0) & 0xF) % 10)).replace(/\u066b/g, '.').replace(/\u066c/g, ',');
 const MONTH_WORDS = {
   jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
   sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
@@ -1953,26 +1958,27 @@ const MONTH_WORDS = {
   '\u0643\u0627\u0646\u0648\u0646 \u0627\u0644\u062b\u0627\u0646\u064a': 1, '\u0634\u0628\u0627\u0637': 2, '\u0622\u0630\u0627\u0631': 3, '\u0627\u0630\u0627\u0631': 3, '\u0646\u064a\u0633\u0627\u0646': 4, '\u0623\u064a\u0627\u0631': 5, '\u0627\u064a\u0627\u0631': 5, '\u062d\u0632\u064a\u0631\u0627\u0646': 6, '\u062a\u0645\u0648\u0632': 7, '\u0622\u0628': 8, '\u0627\u0628': 8,
   '\u0623\u064a\u0644\u0648\u0644': 9, '\u0627\u064a\u0644\u0648\u0644': 9, '\u062a\u0634\u0631\u064a\u0646 \u0627\u0644\u0623\u0648\u0644': 10, '\u062a\u0634\u0631\u064a\u0646 \u0627\u0644\u0627\u0648\u0644': 10, '\u062a\u0634\u0631\u064a\u0646 \u0627\u0644\u062b\u0627\u0646\u064a': 11, '\u0643\u0627\u0646\u0648\u0646 \u0627\u0644\u0623\u0648\u0644': 12, '\u0643\u0627\u0646\u0648\u0646 \u0627\u0644\u0627\u0648\u0644': 12
 };
-const MONTH_RE = new RegExp('(' + Object.keys(MONTH_WORDS).sort((a, b) => b.length - a.length).map(k => k.replace(/ /g, '\\s+')).join('|') + ')', 'i');
+const MONTH_RE = new RegExp('(?:^|[^a-z])(' + Object.keys(MONTH_WORDS).sort((a, b) => b.length - a.length).map(k => k.replace(/ /g, '\\s+')).join('|') + ')(?![a-z])', 'i');
 const mk = (y, m, d) => {
   if (y < 100) y += 2000;
   if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1990 || y > 2100) return null;
   const t = new Date(y, m - 1, d, 12).getTime();
   return new Date(t).getDate() === d ? t : null;
 };
-// order: 'dmy' or 'mdy' for ambiguous numeric dates
+// order: 'dmy' or 'mdy' for numeric dates like 05/06/2026
 function parseDateStr(raw, order = 'dmy') {
   const s = toAscii(raw).trim();
   if (!s) return null;
   let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
   if (m) return mk(+m[1], +m[2], +m[3]);
-  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/.exec(s);
+  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?!\d)/.exec(s);
   if (m) { const a = +m[1], b = +m[2]; return order === 'mdy' ? mk(+m[3], a, b) : mk(+m[3], b, a); }
   const mw = MONTH_RE.exec(s);
   if (mw) {
     const mon = MONTH_WORDS[mw[1].toLowerCase().replace(/\s+/g, ' ')];
-    const rest = (s.slice(0, mw.index) + ' ' + s.slice(mw.index + mw[1].length)).replace(/[^\d]+/g, ' ').trim().split(' ').filter(Boolean).map(Number);
-    const y = rest.find(v => v >= 1990 && v <= 2100) || (rest.find(v => v > 31) ? rest.find(v => v > 31) : null);
+    const at = s.indexOf(mw[1], mw.index);
+    const rest = (s.slice(0, at) + ' ' + s.slice(at + mw[1].length)).replace(/\d{1,2}:\d{2}(:\d{2})?/g, ' ').replace(/[^\d]+/g, ' ').trim().split(' ').filter(Boolean).map(Number);
+    const y = rest.find(v => v >= 1990 && v <= 2100);
     const d = rest.find(v => v >= 1 && v <= 31 && v !== y);
     if (d && y) return mk(y, mon, d);
     if (d && !y) return mk(thisYear(), mon, d);
@@ -1983,24 +1989,80 @@ function parseDateStr(raw, order = 'dmy') {
   }
   return null;
 }
-function parseAmount(raw) {
+// decimal: '.' or ',' (the file's decimal mark), 'none' (only whole numbers: dots and commas group thousands), or undefined (guess per value)
+function parseAmount(raw, decimal) {
   let s = toAscii(raw).trim();
   if (!s) return null;
-  const neg = /^\(.*\)$/.test(s) || /^[-\u2212\u2013]/.test(s) || /[-\u2212\u2013]$/.test(s) || /^[A-Za-z$\u20ac\u00a3\s]*[-\u2212]/.test(s);
+  const neg = /^\(.*\)$/.test(s) || /^[-\u2212\u2013]/.test(s) || /[-\u2212\u2013]$/.test(s) || /^[^\d]*[-\u2212]\s*[\d.,]/.test(s);
   s = s.replace(/[^\d.,]/g, '');
   if (!s || !/\d/.test(s)) return null;
-  const ld = s.lastIndexOf('.'), lc = s.lastIndexOf(',');
-  if (ld >= 0 && lc >= 0) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-  else if (lc >= 0) { const dec = s.length - lc - 1; s = ((s.match(/,/g) || []).length === 1 && dec !== 3) ? s.replace(',', '.') : s.replace(/,/g, ''); }
-  else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+  if (decimal === '.') s = (s.match(/\./g) || []).length > 1 ? s.replace(/[.,]/g, '') : s.replace(/,/g, '');
+  else if (decimal === ',') s = (s.match(/,/g) || []).length > 1 ? s.replace(/[.,]/g, '') : s.replace(/\./g, '').replace(',', '.');
+  else if (decimal === 'none') s = s.replace(/[.,]/g, '');
+  else {
+    const ld = s.lastIndexOf('.'), lc = s.lastIndexOf(',');
+    if (ld >= 0 && lc >= 0) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    else if (lc >= 0) { const dec = s.length - lc - 1; s = ((s.match(/,/g) || []).length === 1 && dec !== 3) ? s.replace(',', '.') : s.replace(/,/g, ''); }
+    else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+  }
   const v = parseFloat(s);
   if (!Number.isFinite(v)) return null;
   return neg ? -v : v;
 }
+// which decimal mark a column of amounts uses
+function decimalOf(values) {
+  let dot = 0, com = 0;
+  for (const raw of values) {
+    const v = toAscii(raw).replace(/\D+$/, '').trim();
+    if (/\d\.\d{1,2}$/.test(v) || /\d\.\d{4,}$/.test(v)) dot++;
+    if (/\d,\d{1,2}$/.test(v) || /\d,\d{4,}$/.test(v)) com++;
+  }
+  if (dot && !com) return '.';
+  if (com && !dot) return ',';
+  if (!dot && !com) return 'none';
+  return undefined;
+}
+// read a text file whatever its encoding (UTF-8, UTF-16 from Excel, or old Arabic/Western Windows files)
+async function readText(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const dec = (enc, b = buf) => new TextDecoder(enc).decode(b);
+  if (buf[0] === 0xFF && buf[1] === 0xFE) return dec('utf-16le', buf.subarray(2));
+  if (buf[0] === 0xFE && buf[1] === 0xFF) return dec('utf-16be', buf.subarray(2));
+  let zeros = 0;
+  const n = Math.min(buf.length, 2000);
+  for (let i = 0; i < n; i++) if (buf[i] === 0) zeros++;
+  if (n && zeros > n / 5) return dec(buf[0] === 0 ? 'utf-16be' : 'utf-16le');
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch (e) {
+    let high = 0;
+    for (let i = 0; i < buf.length; i++) if (buf[i] > 127) high++;
+    try {
+      const ar = dec('windows-1256');
+      const arabic = (ar.match(/[\u0621-\u064a]/g) || []).length;
+      if (arabic >= high * 0.5) return ar;
+    } catch (e2) { /* not supported */ }
+    try { return dec('windows-1252'); } catch (e3) { return dec('utf-8'); }
+  }
+}
 function parseCSV(text) {
   text = String(text).replace(/^\ufeff/, '');
-  const sample = text.split(/\r?\n/).slice(0, 8).join('\n');
-  const delim = [',', ';', '\t', '|'].map(d => [d, sample.split(d).length - 1]).sort((a, b) => b[1] - a[1])[0][0];
+  let delim = null;
+  const sep = /^sep=(.)\r?\n/i.exec(text);
+  if (sep) { delim = sep[1]; text = text.slice(sep[0].length); }
+  if (!delim) {
+    // the delimiter that splits the first lines into the same number of columns
+    const lines = text.split(/\r?\n/).filter(l => l.trim()).slice(0, 12);
+    let best = ',', bestScore = -1;
+    for (const d of [',', ';', '\t', '|']) {
+      const counts = lines.map(l => l.replace(/"[^"]*"/g, '').split(d).length - 1);
+      const freq = {};
+      for (const c of counts) if (c > 0) freq[c] = (freq[c] || 0) + 1;
+      const top = Object.keys(freq).sort((a, b) => freq[b] - freq[a] || b - a)[0];
+      const score = top ? freq[top] * 100 + +top : -1;
+      if (score > bestScore) { bestScore = score; best = d; }
+    }
+    delim = best;
+  }
   const rows = [];
   let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -2078,45 +2140,72 @@ async function pdfRows(file) {
   return cl.map(cells => cells.map(c => c.s));
 }
 
-/* find which column is which */
+/* which column is which: exact header names first, then headers that contain a known word */
 const HDR = {
-  date: /^(date|day|datetime|transaction date|posted|time|\u0627\u0644\u062a\u0627\u0631\u064a\u062e|\u062a\u0627\u0631\u064a\u062e|\u0627\u0644\u064a\u0648\u0645)\b/i,
-  amount: /(amount|value|price|cost|sum|expense|debit|paid|spent|\u0627\u0644\u0645\u0628\u0644\u063a|\u0645\u0628\u0644\u063a|\u0627\u0644\u0642\u064a\u0645\u0629|\u0642\u064a\u0645\u0629|\u0627\u0644\u0645\u0635\u0631\u0648\u0641)/i,
-  category: /(category|categor|group|class|\u0627\u0644\u0641\u0626\u0629|\u0627\u0644\u0641\u0626\u0647|\u0627\u0644\u062a\u0635\u0646\u064a\u0641|\u062a\u0635\u0646\u064a\u0641|\u0627\u0644\u0642\u0633\u0645|\u0627\u0644\u0628\u0646\u062f)/i,
-  note: /(note|memo|description|desc|details|title|payee|merchant|comment|remark|\u0645\u0644\u0627\u062d\u0638\u0629|\u0645\u0644\u0627\u062d\u0638\u0627\u062a|\u0627\u0644\u0648\u0635\u0641|\u0648\u0635\u0641|\u0627\u0644\u0628\u064a\u0627\u0646|\u062a\u0641\u0627\u0635\u064a\u0644)/i,
-  currency: /^(currency|curr|ccy|\u0627\u0644\u0639\u0645\u0644\u0629|\u0639\u0645\u0644\u0629)$/i,
-  type: /^(type|kind|transaction type|income\/expense|in\/out|\u0627\u0644\u0646\u0648\u0639|\u0646\u0648\u0639)$/i,
-  income: /^(income|credit|deposit|\u0627\u0644\u062f\u062e\u0644|\u062f\u062e\u0644|\u0627\u064a\u0631\u0627\u062f|\u0625\u064a\u0631\u0627\u062f)$/i
+  date: { exact: ['date', 'day', 'datetime', 'date time', 'date & time', 'date and time', 'transaction date', 'booking date', 'posted', 'posted date', 'time', 'timestamp', 'created', '\u0627\u0644\u062a\u0627\u0631\u064a\u062e', '\u062a\u0627\u0631\u064a\u062e', '\u0627\u0644\u064a\u0648\u0645', '\u0627\u0644\u062a\u0627\u0631\u064a\u062e \u0648\u0627\u0644\u0648\u0642\u062a'], re: /(date|\u0627\u0644\u062a\u0627\u0631\u064a\u062e|\u062a\u0627\u0631\u064a\u062e)/i },
+  amount: { exact: ['amount', 'value', 'price', 'cost', 'sum', 'expense', 'expenses', 'expense amount', 'debit', 'debit amount', 'spent', 'paid', 'outflow', 'withdrawal', '\u0627\u0644\u0645\u0628\u0644\u063a', '\u0645\u0628\u0644\u063a', '\u0627\u0644\u0642\u064a\u0645\u0629', '\u0642\u064a\u0645\u0629', '\u0627\u0644\u0645\u0635\u0631\u0648\u0641', '\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062a', '\u0627\u0644\u0633\u0639\u0631', '\u0627\u0644\u0645\u062f\u0641\u0648\u0639'], re: /(amount|value|price|cost|debit|paid|spent|outflow|withdraw|\u0627\u0644\u0645\u0628\u0644\u063a|\u0645\u0628\u0644\u063a|\u0627\u0644\u0642\u064a\u0645\u0629|\u0642\u064a\u0645\u0629|\u0627\u0644\u0645\u0635\u0631\u0648\u0641|\u0627\u0644\u0633\u0639\u0631)/i },
+  category: { exact: ['category', 'categories', 'category name', 'group', '\u0627\u0644\u0641\u0626\u0629', '\u0627\u0644\u0641\u0626\u0647', '\u0627\u0644\u062a\u0635\u0646\u064a\u0641', '\u062a\u0635\u0646\u064a\u0641', '\u0627\u0644\u0642\u0633\u0645', '\u0627\u0644\u0628\u0646\u062f', '\u0627\u0644\u0635\u0646\u0641', '\u0627\u0644\u0641\u0626\u0627\u062a'], re: /(categor|group|class|\u0627\u0644\u0641\u0626\u0629|\u0627\u0644\u0641\u0626\u0647|\u0627\u0644\u062a\u0635\u0646\u064a\u0641|\u062a\u0635\u0646\u064a\u0641|\u0627\u0644\u0642\u0633\u0645|\u0627\u0644\u0628\u0646\u062f|\u0627\u0644\u0635\u0646\u0641)/i },
+  note: { exact: ['note', 'notes', 'memo', 'description', 'details', 'title', 'name', 'payee', 'merchant', 'comment', 'comments', 'remarks', 'item', '\u0645\u0644\u0627\u062d\u0638\u0629', '\u0645\u0644\u0627\u062d\u0638\u0627\u062a', '\u0627\u0644\u0645\u0644\u0627\u062d\u0638\u0627\u062a', '\u0627\u0644\u0648\u0635\u0641', '\u0648\u0635\u0641', '\u0627\u0644\u0628\u064a\u0627\u0646', '\u062a\u0641\u0627\u0635\u064a\u0644', '\u0627\u0644\u062a\u0641\u0627\u0635\u064a\u0644'], re: /(note|memo|descr|detail|title|payee|merchant|comment|remark|item|\u0645\u0644\u0627\u062d\u0638|\u0627\u0644\u0648\u0635\u0641|\u0648\u0635\u0641|\u0627\u0644\u0628\u064a\u0627\u0646|\u062a\u0641\u0627\u0635\u064a\u0644)/i },
+  currency: { exact: ['currency', 'curr', 'ccy', 'currency code', '\u0627\u0644\u0639\u0645\u0644\u0629', '\u0639\u0645\u0644\u0629'], re: /^(currency|\u0627\u0644\u0639\u0645\u0644\u0629)/i },
+  type: { exact: ['type', 'kind', 'transaction type', 'income/expense', 'expense/income', 'in/out', 'direction', '\u0627\u0644\u0646\u0648\u0639', '\u0646\u0648\u0639', '\u0646\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064a\u0629', '\u0646\u0648\u0639 \u0627\u0644\u062d\u0631\u0643\u0629'], re: /^(type|\u0627\u0644\u0646\u0648\u0639)$/i },
+  income: { exact: ['income', 'credit', 'deposit', 'inflow', 'income amount', 'credit amount', '\u0627\u0644\u062f\u062e\u0644', '\u062f\u062e\u0644', '\u0627\u064a\u0631\u0627\u062f', '\u0625\u064a\u0631\u0627\u062f', '\u0648\u0627\u0631\u062f'], re: /^(income|credit|deposit|inflow)( amount)?$/i },
+  transfer: { exact: ['transfer', 'is transfer', '\u062a\u062d\u0648\u064a\u0644'], re: /^transfer$/i }
+};
+const HDR_KEYS = ['date', 'currency', 'type', 'transfer', 'income', 'category', 'amount', 'note'];
+const normH = h => toAscii(h).trim().toLowerCase().replace(/[\s_]+/g, ' ').replace(/\s*\(.*\)\s*$/, '');
+const headerKey = h => {
+  const n = normH(h);
+  if (!n) return null;
+  for (const k of HDR_KEYS) if (HDR[k].exact.includes(n)) return k;
+  for (const k of HDR_KEYS) if (HDR[k].re.test(n)) return k;
+  return null;
 };
 function headerScore(cells) {
-  let s = 0;
-  for (const k of ['date', 'amount', 'category', 'note', 'currency']) if (cells.some(c => HDR[k].test(String(c).trim()))) s++;
-  return s;
+  const found = new Set(cells.map(headerKey).filter(k => k && ['date', 'amount', 'category', 'note', 'currency'].includes(k)));
+  return found.size;
+}
+let curSet = null;
+const knownCur = c => { if (!curSet) curSet = new Set(allCurrencies().map(x => x.code)); return curSet.has(c); };
+// currency written next to the amount, e.g. "USD 12.50", "$12.50", "50 \u062c.\u0645"
+function curInAmount(raw) {
+  const s = String(raw || '');
+  const iso = /(?:^|[^A-Za-z])([A-Z]{3})(?![A-Za-z])/.exec(s);
+  if (iso && knownCur(iso[1])) return iso[1];
+  if (/E\u00a3|\u062c\.?\s?\u0645|\u062c\u0646\u064a\u0647/.test(s)) return 'EGP';
+  if (/\u062f\.?\s?\u0639|\u062f\u064a\u0646\u0627\u0631 \u0639\u0631\u0627\u0642\u064a/.test(s)) return 'IQD';
+  if (/\$/.test(s)) return 'USD';
+  if (/\u20ac/.test(s)) return 'EUR';
+  return '';
 }
 function analyze(rows, fileName) {
   if (!rows.length) return null;
   let hi = -1, best = 0;
-  rows.slice(0, 15).forEach((r, i) => { const sc = headerScore(r); if (sc > best) { best = sc; hi = i; } });
+  rows.slice(0, 20).forEach((r, i) => { const sc = headerScore(r); if (sc > best) { best = sc; hi = i; } });
   const width = Math.max(...rows.map(r => r.length));
   const header = best >= 2 ? rows[hi] : null;
   const body = (best >= 2 ? rows.slice(hi + 1) : rows).map(r => { const x = r.slice(); while (x.length < width) x.push(''); return x; });
-  const col = { date: -1, amount: -1, category: -1, note: -1, currency: -1, type: -1, income: -1 };
+  const col = { date: -1, amount: -1, category: -1, note: -1, currency: -1, type: -1, income: -1, transfer: -1, note2: -1 };
   if (header) {
-    header.forEach((h, i) => {
-      h = String(h).trim();
-      for (const k of ['date', 'currency', 'type', 'income', 'category', 'amount', 'note']) {
-        if (col[k] < 0 && HDR[k].test(h) && !Object.values(col).includes(i)) { col[k] = i; break; }
-      }
+    const n = header.map(normH);
+    n.forEach((h, i) => { for (const k of HDR_KEYS) if (col[k] < 0 && HDR[k].exact.includes(h)) { col[k] = i; break; } });
+    n.forEach((h, i) => {
+      if (!h || Object.values(col).includes(i)) return;
+      for (const k of HDR_KEYS) if (col[k] < 0 && HDR[k].re.test(h)) { col[k] = i; break; }
     });
+    // a second text column (e.g. Payee next to Note) fills in notes that are empty
+    if (col.note >= 0) n.forEach((h, i) => { if (col.note2 < 0 && h && !Object.values(col).includes(i) && (HDR.note.exact.includes(h) || HDR.note.re.test(h))) col.note2 = i; });
   }
-  const sample = body.slice(0, 200);
+  const sample = body.slice(0, 300);
   const share = (i, f) => { let n = 0, t = 0; for (const r of sample) { if (!r[i]) continue; t++; if (f(r[i])) n++; } return t ? n / t : 0; };
   const taken = () => Object.values(col).filter(v => v >= 0);
+  // a header column that has no dates in it is not the date column
+  if (col.date >= 0 && share(col.date, v => parseDateStr(v) || parseDateStr(v, 'mdy')) < 0.3) col.date = -1;
   if (col.date < 0) {
     let b = -1, bs = 0.5;
-    for (let i = 0; i < width; i++) { const s = share(i, v => parseDateStr(v) || parseDateStr(v, 'mdy')); if (s > bs) { bs = s; b = i; } }
+    for (let i = 0; i < width; i++) { if (taken().includes(i)) continue; const s = share(i, v => parseDateStr(v) || parseDateStr(v, 'mdy')); if (s > bs) { bs = s; b = i; } }
     col.date = b;
   }
+  if (col.amount >= 0 && share(col.amount, v => parseAmount(v) != null) < 0.3) col.amount = -1;
   if (col.amount < 0) {
     let b = -1, bs = 0.6;
     for (let i = 0; i < width; i++) {
@@ -2135,6 +2224,7 @@ function analyze(rows, fileName) {
     const vals = sample.map(r => r[i]).filter(Boolean);
     if (vals.length < Math.min(3, sample.length) * 0.5) continue;
     if (share(i, v => parseAmount(v) != null && !/[A-Za-z\u0600-\u06ff]/.test(v)) > 0.7) continue;
+    if (share(i, v => parseDateStr(v)) > 0.5) continue;
     const distinct = new Set(vals.map(v => v.toLowerCase())).size;
     textCols.push({ i, distinct, ratio: distinct / vals.length });
   }
@@ -2150,42 +2240,66 @@ function analyze(rows, fileName) {
     if (rest.length) col.note = rest[0].i;
   }
   if (col.date < 0 || col.amount < 0) return { error: col.date < 0 ? 'date' : 'amount', fileName, header };
-  // day/month order for numeric dates
+  // day/month order for numeric dates: look at every row
   let order = 'dmy', sure = false;
-  for (const r of sample) {
+  for (const r of body) {
     const m = /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/.exec(toAscii(r[col.date]).trim());
     if (!m) continue;
     if (+m[1] > 12) { order = 'dmy'; sure = true; break; }
     if (+m[2] > 12) { order = 'mdy'; sure = true; break; }
   }
-  const numericDates = sample.some(r => /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/.test(toAscii(r[col.date]).trim()));
-  return { fileName, header, body, col, order, orderSure: sure || !numericDates, numericDates, mode: 'monthly', includePositive: false, fileCur: mainCur() };
+  const numericDates = body.some(r => /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/.test(toAscii(r[col.date]).trim()));
+  const amountVals = body.map(r => r[col.amount]).filter(Boolean);
+  const decimal = decimalOf(amountVals);
+  // currency written in the amounts, when there is no currency column
+  let fileCur = mainCur();
+  if (col.currency < 0) {
+    const cnt = {};
+    for (const v of amountVals.slice(0, 300)) { const c = curInAmount(v); if (c) cnt[c] = (cnt[c] || 0) + 1; }
+    const top = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0];
+    if (top && cnt[top] >= amountVals.slice(0, 300).length * 0.5) fileCur = top;
+  }
+  return { fileName, header, body, col, order, orderSure: sure || !numericDates, numericDates, decimal, mode: 'monthly', includePositive: false, fileCur };
 }
+const INCOME_RE = /^(i|in|\+|income|incomes|credit|deposit|inflow|refund|salary|\u062f\u062e\u0644|\u0627\u0644\u062f\u062e\u0644|\u0627\u064a\u0631\u0627\u062f|\u0625\u064a\u0631\u0627\u062f|\u0627\u064a\u0631\u0627\u062f\u0627\u062a|\u0625\u064a\u0631\u0627\u062f\u0627\u062a|\u0648\u0627\u0631\u062f)$/i;
+const INCOME_IN = /(^|[^a-z])(income|deposit)([^a-z]|$)|\u062f\u062e\u0644|\u0627\u064a\u0631\u0627\u062f|\u0625\u064a\u0631\u0627\u062f/i;
+const TRANSFER_RE = /^(t|transfer|transfer-in|transfer-out|\u062a\u062d\u0648\u064a\u0644)$/i;
+const TRANSFER_IN = /(transfer|\u062a\u062d\u0648\u064a\u0644)/i;
 // turn the analyzed table into clean rows using the current options
 function buildRows(a) {
   const out = [];
-  let incomeSkipped = 0, bad = 0;
-  const amounts = a.body.map(r => parseAmount(r[a.col.amount]));
+  let incomeSkipped = 0, transfers = 0, bad = 0, total = 0;
+  const amounts = a.body.map(r => parseAmount(r[a.col.amount], a.decimal));
   const hasNeg = amounts.some(v => v != null && v < 0), hasPos = amounts.some(v => v != null && v > 0);
-  const signMode = hasNeg && hasPos ? 'neg' : 'abs';
+  const hasType = a.col.type >= 0 && a.body.some(r => String(r[a.col.type] || '').trim());
+  // without a type column, minus = expense and plus = income when the file has both
+  const signMode = !hasType && hasNeg && hasPos ? 'neg' : 'abs';
   a.body.forEach((r, i) => {
+    if (!r.some(Boolean)) return;
+    total++;
     const ts = parseDateStr(r[a.col.date], a.order);
     let v = amounts[i];
-    if (ts && (v == null || v === 0) && a.col.income >= 0 && parseAmount(r[a.col.income])) { incomeSkipped++; return; }
-    if (!ts || v == null || v === 0) { if (r.some(Boolean)) bad++; return; }
-    if (a.col.type >= 0 && /(income|credit|deposit|^in$|\u062f\u062e\u0644|\u0627\u064a\u0631\u0627\u062f|\u0625\u064a\u0631\u0627\u062f)/i.test(String(r[a.col.type] || '').trim())) { incomeSkipped++; return; }
+    if (hasType) {
+      const t = toAscii(r[a.col.type]).trim().toLowerCase();
+      if (TRANSFER_RE.test(t) || TRANSFER_IN.test(t)) { transfers++; return; }
+      if (INCOME_RE.test(t) || INCOME_IN.test(t)) { incomeSkipped++; return; }
+    }
+    if (a.col.transfer >= 0 && /^(true|yes|1|\u0646\u0639\u0645)$/i.test(String(r[a.col.transfer]).trim())) { transfers++; return; }
+    if (ts && (v == null || v === 0) && a.col.income >= 0 && parseAmount(r[a.col.income], a.decimal)) { incomeSkipped++; return; }
+    if (!ts || v == null || v === 0) { bad++; return; }
     if (signMode === 'neg' && v > 0 && !a.includePositive) { incomeSkipped++; return; }
     v = Math.abs(v);
-    let code = a.col.currency >= 0 ? (r[a.col.currency] || '').trim().toUpperCase() : '';
-    if (!okCode(code)) code = a.fileCur;
+    let code = a.col.currency >= 0 ? toAscii(r[a.col.currency]).trim().toUpperCase() : '';
+    if (!okCode(code)) code = (a.col.currency < 0 && curInAmount(r[a.col.amount])) || a.fileCur;
     const cents = zeroDec(code) ? Math.round(v) * 100 : Math.round(v * 100);
     if (!(cents > 0)) { bad++; return; }
-    const cat = a.col.category >= 0 ? String(r[a.col.category] || '').trim().slice(0, 30) : '';
-    const note = a.col.note >= 0 ? String(r[a.col.note] || '').trim().slice(0, 120) : '';
+    const cat = a.col.category >= 0 ? String(r[a.col.category] || '').replace(BIDI, '').trim().replace(/\s+/g, ' ').slice(0, 30) : '';
+    const txt = c => (c >= 0 ? String(r[c] || '').replace(BIDI, '').trim().replace(/\s+/g, ' ') : '');
+    const note = (txt(a.col.note) || txt(a.col.note2)).slice(0, 120);
     out.push({ ts, cents, code, cat: cat || 'Other', note });
   });
   out.sort((x, y) => x.ts - y.ts);
-  return { rows: out, incomeSkipped, bad, signMode };
+  return { rows: out, total, incomeSkipped, transfers, bad, signMode };
 }
 const ICON_GUESS = [
   [/pharm|\u0635\u064a\u062f\u0644|\u062f\u0648\u0627\u0621/i, 'pill'], [/doctor|medic|clinic|hospital|health|\u0637\u0628\u064a\u0628|\u0639\u0644\u0627\u062c|\u0645\u0633\u062a\u0634\u0641\u0649|\u0635\u062d\u0629/i, 'steth'], [/gym|sport|fitness|\u0631\u064a\u0627\u0636\u0629|\u062c\u064a\u0645/i, 'dumbbell'],
@@ -2209,23 +2323,78 @@ function newCatColors(n) {
   }
   return out;
 }
+// where each entry goes: an existing period that covers its date, or a new period (by month, or one for all).
+// New periods never overlap existing ones. Used by the preview and by the import, so both agree.
+function placement(rows, mode) {
+  const now = Date.now();
+  const periods = S.periods.map(p => ({ p, a: sod(p.start), b: p.end == null ? Infinity : sod(p.end) }));
+  const into = new Map(), left = [];
+  for (const r of rows) {
+    const d = sod(r.ts);
+    const hit = periods.find(x => x.a <= d && d <= x.b);
+    if (hit) { if (!into.has(hit.p.id)) into.set(hit.p.id, []); into.get(hit.p.id).push(r); }
+    else left.push(r);
+  }
+  const groups = new Map();
+  for (const r of left) {
+    const t = new Date(r.ts), k = mode === 'single' ? 'all' : `${t.getFullYear()}-${t.getMonth()}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const fresh = [];
+  for (const [k, list] of groups) {
+    list.sort((x, y) => x.ts - y.ts);
+    // split where an existing period sits between two entries
+    let run = [list[0]];
+    const runs = [run];
+    for (let i = 1; i < list.length; i++) {
+      const a = sod(list[i - 1].ts), b = sod(list[i].ts);
+      if (periods.some(x => x.a > a && x.a < b)) { run = [list[i]]; runs.push(run); } else run.push(list[i]);
+    }
+    for (const rr of runs) {
+      const lo = sod(rr[0].ts), hi = sod(rr[rr.length - 1].ts);
+      let start = lo, end = hi + DAY - 1;
+      if (k !== 'all' && runs.length === 1) {
+        const t = new Date(lo), ms = new Date(t.getFullYear(), t.getMonth(), 1).getTime(), me = new Date(t.getFullYear(), t.getMonth() + 1, 1).getTime() - 1;
+        if (!periods.some(x => x.a <= me && x.b >= ms)) { start = ms; end = Math.min(me, Math.max(now, end)); }
+      }
+      fresh.push({ start, end, rows: rr });
+    }
+  }
+  fresh.sort((x, y) => x.start - y.start);
+  return { into, fresh };
+}
 function importPlan() {
   const a = importState;
   const b = buildRows(a);
   const byName = new Map(S.categories.map(c => [c.name.toLowerCase(), c]));
-  const newCats = [], seenNew = new Set(), existing = new Set();
+  const newCats = [], seenNew = new Set(), existing = new Set(), catCount = {};
   for (const r of b.rows) {
     const k = r.cat.toLowerCase();
+    catCount[k] = (catCount[k] || 0) + 1;
     if (byName.has(k)) existing.add(byName.get(k).name);
     else if (!seenNew.has(k)) { seenNew.add(k); newCats.push(r.cat); }
   }
-  // duplicates: same day, amount, category and note as an expense already in the app
+  // duplicates: same day, amount, currency, category and note as an expense already in the app
   const keyOf = (ts, cents, code, cat, note) => [dateKey(ts), cents, code, cat.toLowerCase(), note.toLowerCase()].join('|');
   const have = new Set();
   for (const p of S.periods) for (const it of p.items) have.add(keyOf(it.ts, it.oc ? it.oa : it.amt, it.oc || p.currency, catName(it.cat), it.note));
   let dups = 0;
   const fresh = b.rows.filter(r => { const k = keyOf(r.ts, r.cents, r.code, r.cat, r.note); if (have.has(k)) { dups++; return false; } return true; });
-  return Object.assign(b, { newCats, existing: Array.from(existing), dups, fresh, first: b.rows.length ? b.rows[0].ts : null, last: b.rows.length ? b.rows[b.rows.length - 1].ts : null });
+  const place = placement(fresh, a.mode);
+  // entries in another currency need an exchange rate
+  const target = new Map();
+  for (const [pid, list] of place.into) for (const r of list) target.set(r, byId(pid).currency);
+  for (const np of place.fresh) {
+    const cnt = {};
+    for (const r of np.rows) cnt[r.code] = (cnt[r.code] || 0) + 1;
+    np.currency = cnt[mainCur()] ? mainCur() : Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0];
+    for (const r of np.rows) target.set(r, np.currency);
+  }
+  const noRate = {};
+  for (const r of fresh) { const t = target.get(r); if (r.code !== t && !getRate(r.code, t)) noRate[r.code] = (noRate[r.code] || 0) + 1; }
+  return Object.assign(b, { newCats, catCount, existing: Array.from(existing), dups, fresh, place, target, noRate,
+    first: b.rows.length ? b.rows[0].ts : null, last: b.rows.length ? b.rows[b.rows.length - 1].ts : null });
 }
 PAGES.importer = () => {
   const last = S.settings.imports[S.settings.imports.length - 1];
@@ -2235,19 +2404,24 @@ PAGES.importer = () => {
     groupLabel('Works with') + `<div class="list">${ok('CSV file', 'Best and most reliable')}${ok('PDF file', 'Only if it has real text, not a scan or photo')}</div>` +
     groupLabel('How it works') + `<div class="steps"><div class="stp"><span class="n">1</span><div class="tx">Pick the file you exported from your old app</div></div>
       <div class="stp"><span class="n">2</span><div class="tx">Check the preview: entries, dates and categories</div></div>
-      <div class="stp"><span class="n">3</span><div class="tx">Import. Categories are created with the same names as in your file. You can undo it later here.</div></div></div>` +
+      <div class="stp"><span class="n">3</span><div class="tx">Import. Categories that aren\u2019t in the app yet are created with the same names as in your file. You can undo it later here.</div></div></div>` +
     (last ? groupLabel('Last import') + `<div class="list"><div class="row set"><span class="row-b"><span class="row-t">${esc(last.file || 'File')}</span><span class="row-s">${plural(last.count, 'entry', 'entries')} \u00b7 ${fMDY(last.at)}</span></span>
       <button class="btn sm plain red" data-act="importUndo" data-id="${esc(last.id)}">Undo import</button></div></div>` : '');
 };
 async function importFile(file) {
   const name = file.name || 'file';
   const isPdf = /\.pdf$/i.test(name) || file.type === 'application/pdf';
+  const fail = (t, x) => `${head(t, x)}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
   const entry = openSheet(`${head(isPdf ? 'Reading the PDF\u2026' : 'Reading the file\u2026')}<div class="spinner"></div>`, { kind: 'reading' });
+  if (/\.(xlsx|xls|numbers|ods)$/i.test(name)) {
+    if (entry.alive) entry.el.innerHTML = fail('This is a spreadsheet file', 'In your old app choose to export as CSV. Or open this file in Numbers or Excel and export it as CSV, then import that.');
+    return;
+  }
   let rows;
   try {
-    rows = isPdf ? await pdfRows(file) : parseCSV(await file.text());
+    rows = isPdf ? await pdfRows(file) : parseCSV(await readText(file));
   } catch (e) {
-    if (entry.alive) entry.el.innerHTML = `${head('Couldn\u2019t read that file', esc(e && e.message && /PDF reader/.test(e.message) ? e.message : isPdf ? 'This PDF has no readable text (it may be a scan or a photo), or it\u2019s protected. Try exporting CSV from your old app.' : 'Make sure it\u2019s a CSV file.'))}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
+    if (entry.alive) entry.el.innerHTML = fail('Couldn\u2019t read that file', esc(e && e.message && /PDF reader/.test(e.message) ? e.message : isPdf ? 'This PDF has no readable text (it may be a scan or a photo), or it\u2019s protected. Try exporting CSV from your old app.' : 'Make sure it\u2019s a CSV file.'));
     return;
   }
   const a = analyze(rows, name);
@@ -2259,11 +2433,13 @@ async function importFile(file) {
   importState = a;
   const plan = importPlan();
   if (!plan.rows.length) {
-    if (entry.alive) entry.el.innerHTML = `${head('No expenses found', 'The file has rows, but none with both a date and an amount.')}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
+    if (entry.alive) entry.el.innerHTML = fail('No expenses found', plan.incomeSkipped || plan.transfers ? 'The file only has income or transfers.' : 'The file has rows, but none with both a date and an amount.');
     return;
   }
   closeSheet(entry);
   go('preview');
+  // foreign amounts need exchange rates: get them now if they're missing
+  if (Object.keys(plan.noRate).length && S.settings.rateAuto) refreshRates(true).then(() => { if (topPage() && topPage().page === 'preview') refresh(); }).catch(() => {});
 }
 PAGES.preview = () => {
   const a = importState;
@@ -2271,24 +2447,34 @@ PAGES.preview = () => {
   const plan = importPlan();
   const colName = k => a.col[k] >= 0 ? (a.header ? `column \u201c${esc(a.header[a.col[k]])}\u201d` : `column ${a.col[k] + 1}`) : null;
   const rowsFound = [['Date', colName('date')], ['Amount', colName('amount')], ['Category', colName('category')], ['Note', colName('note')], ['Currency', colName('currency')]];
+  if (a.col.type >= 0) rowsFound.push(['Type', colName('type')]);
   let h = navBar('') + bigTitle('Preview');
   h += `<div class="filec"><span class="fi">${/\.pdf$/i.test(a.fileName) ? 'PDF' : 'CSV'}</span><span><b>${esc(a.fileName)}</b><span>${plural(plan.rows.length, 'expense')}${plan.first ? ` \u00b7 ${rangeLabel(plan.first, plan.last)}` : ''}</span></span></div>`;
+  // every row of the file is accounted for
+  const lines = [[`Rows in the file`, plan.total], ['Expenses found', plan.rows.length]];
+  if (plan.dups) lines.push(['Already in the app (skipped)', plan.dups]);
+  if (plan.incomeSkipped) lines.push([`Income (skipped)`, plan.incomeSkipped]);
+  if (plan.transfers) lines.push(['Transfers (skipped)', plan.transfers]);
+  if (plan.bad) lines.push(['No date or amount (skipped)', plan.bad]);
+  lines.push(['Will be imported', plan.fresh.length]);
+  h += groupLabel('Summary') + `<div class="list">${lines.map(([k, v], i) => `<div class="row set"><span class="row-b"><span class="row-t">${k}</span></span><span class="row-v${i === lines.length - 1 ? ' ink' : ''}">${v.toLocaleString('en-US')}</span></div>`).join('')}</div>`;
+  const nr = Object.keys(plan.noRate);
+  if (nr.length) h += `<p class="warn">${nr.map(c => `${plural(plan.noRate[c], 'entry', 'entries')} in ${esc(c)}`).join(', ')} need an exchange rate, which isn\u2019t loaded yet. Connect to the internet (rates load automatically), or set the rate in Settings \u203a Exchange rates. Without a rate they\u2019re skipped.</p>`;
   h += groupLabel('Found in your file') + `<div class="list">${rowsFound.map(([k, v]) => `<div class="row set"><span class="${v ? 'okc' : 'nok'}">${ic(v ? 'ccheck' : 'minus', 18, 2.2)}</span><span class="row-b"><span class="row-t">${k}</span></span><span class="row-v">${v || (k === 'Currency' ? `all ${esc(a.fileCur)}` : k === 'Category' ? 'all \u201cOther\u201d' : 'none')}</span></div>`).join('')}</div>`;
   if (a.col.currency < 0) h += `<div class="list mt"><button class="row set" data-act="importCur"><span class="row-b"><span class="row-t">Currency of the amounts</span></span><span class="row-v">${esc(a.fileCur)}</span>${chev()}</button></div>`;
   if (a.numericDates) h += `<div class="list mt"><div class="row set"><span class="row-b"><span class="row-t">Dates are</span><span class="row-s">e.g. ${esc(a.body.find(r => r[a.col.date])[a.col.date])}</span></span>
     <div class="seg sm">${[['dmy', 'Day/Month'], ['mdy', 'Month/Day']].map(([k, l]) => `<button data-act="importOrder" data-v="${k}" aria-pressed="${a.order === k}">${l}</button>`).join('')}</div></div></div>`;
   const colors = newCatColors(plan.newCats.length);
-  if (plan.newCats.length) h += groupLabel('New categories (same names as your file)') + `<div class="chips">${plan.newCats.slice(0, 40).map((n, i) => `<span class="chp"><i style="background:${PAL[colors[i]][1]}"></i><bdi>${esc(n)}</bdi></span>`).join('')}${plan.newCats.length > 40 ? `<span class="chp">+${plan.newCats.length - 40} more</span>` : ''}</div>`;
-  if (plan.existing.length) h += footNote(`Already in the app: ${plan.existing.map(esc).join(', ')}.`);
-  h += groupLabel('Put entries into') + `<div class="seg">${[['monthly', 'Monthly periods'], ['single', 'One period']].map(([k, l]) => `<button data-act="importMode" data-v="${k}" aria-pressed="${a.mode === k}">${l}</button>`).join('')}</div>`;
-  h += footNote('Entries dated inside a period you already have are added to that period.');
-  const notes = [];
-  if (plan.dups) notes.push(`${plural(plan.dups, 'entry', 'entries')} ${plan.dups === 1 ? 'is' : 'are'} already in the app and will be skipped.`);
-  if (plan.incomeSkipped) notes.push(`${plural(plan.incomeSkipped, 'row')} with income (${plan.signMode === 'neg' ? 'positive amounts' : 'marked income'}) ${plan.incomeSkipped === 1 ? 'is' : 'are'} skipped.`);
-  if (plan.bad) notes.push(`${plural(plan.bad, 'row')} without a date or amount ${plan.bad === 1 ? 'was' : 'were'} skipped.`);
-  if (a.includePositive) notes.push('Positive amounts are imported as expenses too.');
-  if (notes.length || plan.signMode === 'neg') h += `<div class="info">${notes.map(n => `<p>${n}</p>`).join('')}${plan.signMode === 'neg' ? `<button class="lnk sm" data-act="importPos">${a.includePositive ? 'Skip positive amounts (income)' : 'Import positive amounts too'}</button>` : ''}</div>`;
-  h += groupLabel('First entries') + `<div class="list">${plan.rows.slice(0, 5).map(r => `<div class="row set"><span class="row-b"><span class="row-t"><bdi>${esc(r.note || r.cat)}</bdi></span><span class="row-s">${esc(r.cat)} \u00b7 ${fMDY(r.ts)}</span></span><span class="row-v ink">${money(r.cents, r.code)} ${esc(r.code)}</span></div>`).join('')}</div>`;
+  if (plan.newCats.length) h += groupLabel(`New categories (${plan.newCats.length}, same names as your file)`) + `<div class="chips">${plan.newCats.map((n, i) => `<span class="chp"><i style="background:${PAL[colors[i]][1]}"></i><bdi>${esc(n)}</bdi> <small class="cnt">${plan.catCount[n.toLowerCase()]}</small></span>`).join('')}</div>`;
+  if (plan.existing.length) h += footNote(`Matched to categories already in the app: ${plan.existing.map(esc).join(', ')}.`);
+  h += groupLabel('Put new entries into') + `<div class="seg">${[['monthly', 'Monthly periods'], ['single', 'One period']].map(([k, l]) => `<button data-act="importMode" data-v="${k}" aria-pressed="${a.mode === k}">${l}</button>`).join('')}</div>`;
+  const inExisting = Array.from(plan.place.into.values()).reduce((n, l) => n + l.length, 0);
+  const parts = [];
+  if (inExisting) parts.push(`${plural(inExisting, 'entry', 'entries')} go into ${plural(plan.place.into.size, 'period')} you already have`);
+  if (plan.place.fresh.length) parts.push(`${plan.place.fresh.length === 1 ? '1 new period is' : `${plan.place.fresh.length} new periods are`} created${plan.place.fresh.length > 1 ? ` (${shortRange(plan.place.fresh[0].start, plan.place.fresh[plan.place.fresh.length - 1].end)})` : ''}`);
+  if (parts.length) h += footNote(parts.join('. ') + '.');
+  if (plan.signMode === 'neg' || a.includePositive) h += `<div class="info"><p>${a.includePositive ? 'Positive amounts are imported as expenses too.' : 'Your file has minus and plus amounts: minus = expense, plus = income (skipped).'}</p><button class="lnk sm" data-act="importPos">${a.includePositive ? 'Skip positive amounts (income)' : 'Import positive amounts too'}</button></div>`;
+  h += groupLabel('First entries') + `<div class="list">${plan.rows.slice(0, 5).map(r => `<div class="row set"><span class="row-b"><span class="row-t"><bdi>${esc(r.note || r.cat)}</bdi></span><span class="row-s"><bdi>${esc(r.cat)}</bdi> \u00b7 ${fMDY(r.ts)}</span></span><span class="row-v ink">${money(r.cents, r.code)} ${esc(r.code)}</span></div>`).join('')}</div>`;
   h += `<button class="btn mt" data-act="importGo" ${plan.fresh.length ? '' : 'disabled'}>${plan.fresh.length ? `Import ${plural(plan.fresh.length, 'entry', 'entries')}` : 'Nothing new to import'}</button><div class="pad-b"></div>`;
   return h;
 };
@@ -2313,47 +2499,24 @@ function doImport() {
     return c.id;
   };
   let added = 0, noRate = 0;
-  const leftovers = [];
   const now = Date.now();
   const place = (p, r) => {
     const it = { id: uid(), c: now + added, cat: catFor(r.cat), note: r.note, ts: r.ts, imp: impId };
     if (r.code === p.currency) it.amt = r.cents;
     else {
       const rt = getRate(r.code, p.currency);
-      if (!rt) { noRate++; return false; }
+      if (!rt) { noRate++; return; }
       Object.assign(it, { amt: Math.max(1, Math.round(r.cents * rt.rate)), oc: r.code, oa: r.cents, rate: rt.rate });
     }
     p.items.push(it); added++;
-    return true;
   };
-  for (const r of plan.fresh) {
-    const p = S.periods.find(x => sod(x.start) <= sod(r.ts) && sod(r.ts) <= sod(x.end == null ? now : x.end));
-    if (p) place(p, r); else leftovers.push(r);
-  }
-  const buckets = new Map();
-  for (const r of leftovers) {
-    const d = new Date(r.ts), k = a.mode === 'single' ? 'all' : `${d.getFullYear()}-${d.getMonth()}`;
-    if (!buckets.has(k)) buckets.set(k, []);
-    buckets.get(k).push(r);
-  }
+  for (const [pid, list] of plan.place.into) { const p = byId(pid); for (const r of list) place(p, r); }
   let newPeriods = 0;
-  for (const [k, list] of buckets) {
-    const lo = Math.min(...list.map(r => r.ts)), hi = Math.max(...list.map(r => r.ts));
-    let start = sod(lo), end = sod(hi) + DAY - 1;
-    if (k !== 'all') {
-      const d = new Date(lo), ms = new Date(d.getFullYear(), d.getMonth(), 1).getTime(), me = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() - 1;
-      const clash = S.periods.some(p => sod(p.start) <= me && (p.end == null ? now : p.end) >= ms);
-      if (!clash) { start = ms; end = Math.min(me, now); }
-    }
-    const counts = {};
-    for (const r of list) counts[r.code] = (counts[r.code] || 0) + 1;
-    const code = counts[mainCur()] ? mainCur() : Object.keys(counts).sort((x, y) => counts[y] - counts[x])[0];
-    const p = { id: uid(), name: a.mode === 'single' ? 'Imported' : '', start, end, currency: code, items: [], imp: impId };
-    S.periods.push(p);
-    newPeriods++;
-    for (const r of list) place(p, r);
+  for (const np of plan.place.fresh) {
+    const p = { id: uid(), name: a.mode === 'single' ? 'Imported' : '', start: np.start, end: np.end, currency: np.currency, items: [], imp: impId };
+    for (const r of np.rows) place(p, r);
+    if (p.items.length) { S.periods.push(p); newPeriods++; }
   }
-  S.periods = S.periods.filter(p => p.items.length || p.end == null || p.imp !== impId);
   S.periods.sort((x, y) => x.start - y.start);
   S.settings.imports.push({ id: impId, at: now, file: a.fileName, count: added, periods: newPeriods, cats: created });
   S.settings.imports = S.settings.imports.slice(-10);

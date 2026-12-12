@@ -45,6 +45,8 @@ input,textarea{-webkit-user-select:text;user-select:text}
 svg{display:block;flex:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 button:disabled{cursor:default}
+/* Safari does not stretch <button> to fill a grid cell or a positioned box: give those buttons a width */
+.cs,.psel,.ccc,.ag,.ig,.key,.mini,.ccn,.psel .t1{width:100%}
 a{color:var(--blue);text-decoration:none}
 small{font-size:inherit}
 bdi{unicode-bidi:isolate}
@@ -401,6 +403,7 @@ body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:calc(var(--
 .chp{height:36px;padding:0 14px;border-radius:18px;background:var(--card);display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:500;color:var(--ink);white-space:nowrap}
 .chp[aria-pressed="true"]{background:var(--btn);color:var(--btnink)}
 .chp i{width:9px;height:9px;border-radius:50%;display:block;flex:none}
+.chp .cnt{color:var(--mut);font-weight:600;font-size:12px}
 button.chp:active{opacity:.6}
 
 /* first run & install */
