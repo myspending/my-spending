@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 
-const VERSION = '2.0.3';
+const VERSION = '2.0.4';
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -372,6 +372,10 @@ function normalize(raw) {
       currency: okCode(p.currency) ? p.currency : out.settings.mainCurrency, items: []
     };
     if (p.imp) np.imp = String(p.imp);
+    if (Array.isArray(p.gaps)) {
+      const g = p.gaps.filter(x => Array.isArray(x) && Number.isFinite(+x[0]) && Number.isFinite(+x[1]) && +x[0] <= +x[1]).map(x => [+x[0], +x[1]]).slice(0, 200);
+      if (g.length) np.gaps = g;
+    }
     if (pIds.has(np.id)) np.id = uid();
     pIds.add(np.id);
     for (const it of Array.isArray(p.items) ? p.items : []) {
@@ -453,27 +457,31 @@ function catIcon(id, size = 36, glyph = 19, r) {
   return `<span class="sq" style="${catGrad(c)};width:${size}px;height:${size}px;border-radius:${r}px">${ic(c.icon, glyph, 2)}</span>`;
 }
 const pTitle = p => (p.name && p.name.trim()) || (p.end == null ? 'Current period' : autoName(p));
+// a period without its own name is named by its dates, e.g. "Dec 1 \u2013 Dec 31, 2026"
 function autoName(p) {
-  const e = p.end == null ? Date.now() : p.end;
-  const a = new Date(p.start), b = new Date(e);
-  // a period that covers exactly one calendar month is named after it
-  if (a.getDate() === 1 && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() && sod(addDays(e, 1)) === sod(new Date(b.getFullYear(), b.getMonth() + 1, 1)))
-    return `${MONTHS_LONG[a.getMonth()]} ${a.getFullYear()}`;
-  if (sod(p.start) === sod(e)) return fMD(p.start);
-  if (yearOf(p.start) === yearOf(e)) return `${fMD(p.start)} \u2013 ${fMD(e)}`;
-  return `${fMDY(p.start)} \u2013 ${fMDY(e)}`;
+  return rangeLabel(p.start, p.end == null ? Date.now() : p.end);
 }
 const pReportTitle = p => (p.name && p.name.trim()) || autoName(p);
 const sortItems = items => items.slice().sort((a, b) => b.ts - a.ts || b.c - a.c);
 
 /* ---------------- stats ---------------- */
+// days a period counts: from its start to its end (or today), without the days it was paused
+// (a period made active again is paused from its old end until the day it became active)
+const inGap = (p, d) => !!p.gaps && p.gaps.some(g => d >= g[0] && d <= g[1]);
+function activeDays(p, endTs) {
+  const out = [], last = sod(endTs);
+  for (let d = sod(p.start), i = 0; d <= last && i < 20000; d = addDays(d, 1), i++) if (!inGap(p, d)) out.push(d);
+  return out.length ? out : [sod(p.start)];
+}
 function stats(p, now = Date.now(), limitDays = 0) {
   const end = p.end == null ? now : p.end;
-  let days = Math.max(1, daysIncl(p.start, end));
+  let dayList = p.gaps && p.gaps.length ? activeDays(p, end) : null;
+  let days = dayList ? dayList.length : Math.max(1, daysIncl(p.start, end));
   let items = p.items;
   if (limitDays && limitDays < days) {
-    const last = sod(addDays(p.start, limitDays - 1));
+    const last = dayList ? dayList[limitDays - 1] : sod(addDays(p.start, limitDays - 1));
     items = items.filter(it => sod(it.ts) <= last);
+    if (dayList) dayList = dayList.slice(0, limitDays);
     days = limitDays;
   }
   let total = 0;
@@ -489,8 +497,10 @@ function stats(p, now = Date.now(), limitDays = 0) {
   for (const k of Object.keys(dayMap)) if (!hiDay || dayMap[k] > hiDay.amt) hiDay = { ts: +k, amt: dayMap[k] };
   const curSet = new Set([p.currency]);
   for (const it of items) if (it.oc) curSet.add(it.oc);
-  return { total, days, avg: total / days, count: items.length, cats, end, dayMap, hiDay, currencies: Array.from(curSet), items };
+  return { total, days, avg: total / days, count: items.length, cats, end, dayMap, hiDay, currencies: Array.from(curSet), items, dayList };
 }
+// the days of a period, one by one (for charts)
+const dayListOf = (p, st) => st.dayList || Array.from({ length: st.days }, (x, i) => sod(addDays(p.start, i)));
 function todaySum(p) {
   const t = sod(Date.now());
   let s = 0;
@@ -1205,21 +1215,16 @@ TABS.periods = () => {
     else if (!open) { h += '<div class="list">'; open = true; }
     const s2 = stats(x);
     h += `<button class="row" data-act="openPeriod" data-id="${x.id}">${setIcon('calendar', 'linear-gradient(180deg,#7A90E8,#3A52B8)', 17)}
-      <span class="row-b"><span class="row-t"><bdi>${esc(pTitle(x))}</bdi></span><span class="row-s">${shortRange(x.start, x.end)} \u00b7 ${plural(s2.days, 'day')}</span></span>
+      <span class="row-b"><span class="row-t"><bdi>${esc(pTitle(x))}</bdi></span><span class="row-s">${x.name ? `${shortRange(x.start, x.end)} \u00b7 ` : ''}${plural(s2.days, 'day')} \u00b7 ${plural(s2.count, 'expense')}</span></span>
       <span class="row-a">${money(s2.total, x.currency)}<small>${esc(x.currency)}</small></span>${chev()}</button>`;
   }
-  h += '</div>' + footNote('Tap a period to see its expenses, export its PDF, or open it again. Tap Compare to put two periods side by side.');
+  h += '</div>' + footNote('Tap a period to see its expenses, export its PDF, or make it active again. Tap Compare to put two periods side by side.');
   return h;
 };
 
 /* ---------------- one period (Details) ---------------- */
-function canReopen(p) {
-  if (p.end == null) return false;
-  const c = cur();
-  if (!c || c.items.length) return false;
-  const last = savedList()[0];
-  return !!last && last.id === p.id;
-}
+// any past period can be made the current one again
+const canActivate = p => !!p && p.end != null;
 PAGES.period = pg => {
   const p = byId(pg.id);
   if (!p) return null;
@@ -1240,10 +1245,11 @@ PAGES.period = pg => {
   else h += act('addTo', 'plus', '#34C759', 'Add a missed expense', 'Dated inside this period');
   h += act('pdf', 'pdf', '#007AFF', 'Export PDF report') + act('csvPeriod', 'table', '#34C759', 'Export CSV') + act('rename', 'pencil', '#8E8E93', 'Rename period', p.name ? esc(p.name) : '');
   if (isCur) h += act('end', 'flag', '#FF3B30', 'End this period', 'Save it and start a new one', true);
-  if (canReopen(p)) h += act('reopen', 'restore', '#5856D6', 'Reopen this period', 'Continue it as your current period');
+  if (canActivate(p)) h += act('activate', 'restore', '#5856D6', 'Make this the current period', 'Add expenses to it again. The current one is saved.');
   if (!isCur) h += act('delPeriod', 'trash', '#FF3B30', 'Delete period', '', true);
   h += '</div>';
   if (isCur) h += footNote('Ending keeps everything and starts a new period.');
+  if (p.gaps && p.gaps.length) h += footNote(`Not counted in its days (another period was active then): ${p.gaps.map(g => shortRange(g[0], g[1])).join(', ')}.`);
   if (st.count) {
     h += secHead('By category') + catBars(st.cats, st.total, c, { act: 'openCat', pid: p.id });
     h += `<div id="exp">${secHead('All expenses', `<span class="sh-n">${plural(st.count, 'entry', 'entries')}</span>`)}${dayGroups(p.items, p)}</div>`;
@@ -1266,7 +1272,8 @@ function openEnd() {
     <div class="stats in-sheet"><div><span class="k">Total spent</span><span class="v">${money(st.total, c)}<small>${esc(c)}</small></span></div>
       <div><span class="k">Daily average</span><span class="v">${money(st.avg, c, { avg: true })}<small>${esc(c)}</small></span></div>
       <div><span class="k">Days</span><span class="v">${st.days}</span></div><div><span class="k">Top category</span><span class="v">${esc(catName(top.id))}</span></div></div>
-    <label class="fl">Period name (optional)<input id="endName" class="field" type="text" maxlength="60" dir="auto" autocomplete="off" placeholder="${esc(autoName(p))}" value="${esc(p.name)}"></label>
+    <label class="fl">Period name<input id="endName" class="field" type="text" maxlength="60" dir="auto" autocomplete="off" placeholder="${esc(autoName(p))}" value="${esc(p.name || autoName(p))}"></label>
+    <p class="fn">Named by its dates. You can type another name.</p>
     <div class="sh-acts"><button class="btn" data-act="endOk">Save and start new period</button>
       <button class="btn plain" data-act="pdf" data-id="${p.id}">${ic('pdf', 18)}Export PDF first</button>
       <button class="btn plain" data-act="close">Cancel</button></div>`, { kind: 'end' });
@@ -1275,8 +1282,9 @@ function endOk() {
   const p = cur();
   const name = (($('#endName') || {}).value || '').trim().slice(0, 60);
   const before = snapshot(), now = Date.now();
-  p.name = name;
   p.end = now;
+  // the dates are not saved as a name, so the name stays right if the period is made active and ended again
+  p.name = name && name !== autoName(p) ? name : '';
   S.periods.push({ id: uid(), name: '', start: sod(now), end: null, currency: mainCur(), items: [] });
   persist();
   closeAll();
@@ -1304,12 +1312,12 @@ function chgChip(a, b, invert = false) {
 }
 function runningSvg(A, B, nDays, code) {
   const w = 326, h = 128, pad = 6, right = 52;
-  const cum = (st, start, days) => {
+  const cum = x => {
     const out = []; let acc = 0;
-    for (let i = 0; i < days; i++) { acc += st.dayMap[sod(addDays(start, i))] || 0; out.push(acc); }
+    for (const d of dayListOf(x.p, x.st)) { acc += x.st.dayMap[d] || 0; out.push(acc); }
     return out;
   };
-  const a = cum(A.st, A.p.start, A.st.days), b = cum(B.st, B.p.start, B.st.days);
+  const a = cum(A), b = cum(B);
   const mx = Math.max(1, a[a.length - 1] || 0, b[b.length - 1] || 0);
   const n = Math.max(a.length, b.length, 2);
   const X = i => pad + i * (w - right - pad) / (n - 1), Y = v => h - 14 - v / mx * (h - 30);
@@ -1335,7 +1343,7 @@ PAGES.compare = pg => {
   const nameA = pTitle(pa), nameB = pTitle(pb);
   const sel = (x, side) => `<button class="psel ${side}${side === 'a' ? ' k-' + S.settings.cardColor : ''}" data-act="cmpPick" data-side="${side}">
       <span class="t1"><span><i class="cdot"></i> Period ${side.toUpperCase()}</span>${ic('down', 14, 2.4)}</span>
-      <span><b><bdi>${esc(pTitle(x.p))}</bdi></b><small>${shortRange(x.p.start, x.p.end == null ? Date.now() : x.p.end)} \u00b7 ${plural(stats(x.p).days, 'day')}</small></span></button>`;
+      <span><b><bdi>${esc(pTitle(x.p))}</bdi></b><small>${x.p.name || x.p.end == null ? `${shortRange(x.p.start, x.p.end == null ? Date.now() : x.p.end)} \u00b7 ` : ''}${plural(stats(x.p).days, 'day')}</small></span></button>`;
   let h = navBar('Compare', `<button class="nb-i" data-act="pdfCompare" aria-label="Export comparison PDF">${ic('share', 20, 2)}</button>`);
   h += `<div class="cmpsel">${sel(A, 'a')}<span class="vs">vs</span>${sel(B, 'b')}</div>`;
   if (mixed) h += `<p class="warn">These periods use different currencies (${esc(pa.currency)} and ${esc(pb.currency)}). Amounts are shown as saved, not converted.</p>`;
@@ -1461,9 +1469,9 @@ function insightsPeriod() {
   const prev = savedList()[0];
   let h = '';
   if (!st.count) return emptyState('chart', 'Nothing here yet', 'Add expenses to see this period\u2019s charts.');
-  const days = [];
-  for (let i = 0; i < st.days; i++) days.push(st.dayMap[sod(addDays(p.start, i))] || 0);
-  const labels = days.map((v, i) => (st.days <= 14 || i % Math.ceil(st.days / 7) === 0 ? String(new Date(addDays(p.start, i)).getDate()) : ''));
+  const list = dayListOf(p, st);
+  const days = list.map(d => st.dayMap[d] || 0);
+  const labels = list.map((d, i) => (list.length <= 14 || i % Math.ceil(list.length / 7) === 0 ? String(new Date(d).getDate()) : ''));
   let vs = '';
   if (prev && prev.currency === c) {
     const ps = stats(prev);
@@ -1658,7 +1666,7 @@ PAGES.help = () => navBar('') + bigTitle('Help') + `<div class="faq">
   <details><summary>Important: removing the app</summary><p>If you remove My Spending from the Home Screen, its data on this iPhone is deleted too. Make a backup first (Settings \u203a Backup and restore), or keep GitHub backup on.</p></details>
   <details><summary>How do I restore my data?</summary><p>Settings \u203a Backup and restore \u203a Restore from a file, or Restore from GitHub.</p></details>
   <details><summary>Other currencies</summary><p>Tap the currency next to the amount when you add an expense. It\u2019s converted to your period\u2019s currency with the latest online rate, and you can type your own rate.</p></details>
-  <details><summary>Periods</summary><p>A period runs until you end it (for example a month, or a trip). End it from Home \u203a Details. Past periods are in the Periods tab, where you can also compare two of them.</p></details>
+  <details><summary>Periods</summary><p>A period runs until you end it (for example a month, or a trip). End it from Home \u203a Details: it\u2019s named by its dates unless you type a name. Past periods are in the Periods tab, where you can compare two of them, or open one and tap \u201cMake this the current period\u201d to add expenses to it again (the current one is saved).</p></details>
   <details><summary>Updates</summary><p>When a new version is published, the app shows \u201cMy Spending was updated\u201d with a Reload button.</p></details></div>`;
 
 /* ---------------- files: share, backup, restore, CSV ---------------- */
@@ -2595,27 +2603,24 @@ function daysPdf(rows, code) {
   days.forEach(x => { x.total = money(x.sum, code, { fixed: true }) + ' ' + code; });
   return days;
 }
-function chartPdf(start, days, dayMap, code, avg) {
+// bars for a list of days: one bar a day, a week, or a month, depending on how many days there are
+function chartPdf(list, dayMap, code, avg) {
   const accent = (CARD_HEX[S.settings.cardColor] || CARD_HEX.sapphire)[1];
+  const bar = (label, v) => ({ label, value: v, full: money(v, code, { avg: true }), short: compact(v, code), color: accent });
+  const days = list.length;
   if (days <= 31) {
-    const bars = [];
-    for (let i = 0; i < days; i++) {
-      const d = addDays(start, i), v = dayMap[sod(d)] || 0;
-      bars.push({ label: days <= 16 || i % 2 === 0 ? String(new Date(d).getDate()) : '', value: v, full: money(v, code, { avg: true }), short: compact(v, code), color: accent });
-    }
-    return { title: 'Day by day', note: days > 16 ? `${MONTHS[new Date(start).getMonth()]} ${new Date(start).getDate()} onward` : '', bars, avg, avgLabel: money(avg, code, { avg: true }) };
+    const f = new Date(list[0]);
+    return { title: 'Day by day', note: days > 16 ? `${MONTHS[f.getMonth()]} ${f.getDate()} onward` : '', bars: list.map((d, i) => bar(days <= 16 || i % 2 === 0 ? String(new Date(d).getDate()) : '', dayMap[d] || 0)), avg, avgLabel: money(avg, code, { avg: true }) };
   }
   if (days <= 7 * 20) {
-    const n = Math.ceil(days / 7), w = new Array(n).fill(0);
-    for (const k of Object.keys(dayMap)) { const i = Math.floor((+k - sod(start)) / (7 * DAY)); if (i >= 0 && i < n) w[i] += dayMap[k]; }
-    return { title: 'By week', note: days % 7 ? `The last week has ${plural(days % 7, 'day')}` : '', bars: w.map((v, i) => ({ label: 'W' + (i + 1), value: v, full: money(v, code, { avg: true }), short: compact(v, code), color: accent })) };
+    const w = new Array(Math.ceil(days / 7)).fill(0);
+    list.forEach((d, i) => { w[Math.floor(i / 7)] += dayMap[d] || 0; });
+    return { title: 'By week', note: days % 7 ? `The last week has ${plural(days % 7, 'day')}` : '', bars: w.map((v, i) => bar('W' + (i + 1), v)) };
   }
-  const keys = [], vals = {};
-  const d = new Date(start); d.setDate(1); d.setHours(0, 0, 0, 0);
-  const end = addDays(start, days - 1);
-  while (d.getTime() <= end) { const k = d.getFullYear() * 12 + d.getMonth(); keys.push(k); vals[k] = 0; d.setMonth(d.getMonth() + 1); }
-  for (const k of Object.keys(dayMap)) { const t = new Date(+k), kk = t.getFullYear() * 12 + t.getMonth(); if (kk in vals) vals[kk] += dayMap[k]; }
-  return { title: 'By month', note: '', bars: keys.slice(-24).map(k => ({ label: MONTHS[k % 12], value: vals[k], full: money(vals[k], code, { avg: true }), short: compact(vals[k], code), color: accent })) };
+  const vals = new Map();
+  for (const d of list) { const t = new Date(d), k = t.getFullYear() * 12 + t.getMonth(); vals.set(k, (vals.get(k) || 0) + (dayMap[d] || 0)); }
+  const keys = Array.from(vals.keys()).sort((x, y) => x - y).slice(-24);
+  return { title: 'By month', note: '', bars: keys.map(k => bar(MONTHS[k % 12], vals.get(k))) };
 }
 function highlightsPdf(st, rows, code) {
   const out = [];
@@ -2637,7 +2642,7 @@ function periodPdfData(p) {
     stats: [{ label: 'Start date', value: fMDY(p.start) }, { label: 'Days', value: String(st.days) }, { label: 'Entries', value: String(st.count) },
       { label: 'Daily average', value: `${money(st.avg, c, { avg: true })} ${c}` }],
     categories: catRowsPdf(st.cats, st.total, c),
-    chart: chartPdf(p.start, st.days, st.dayMap, c, st.avg),
+    chart: chartPdf(dayListOf(p, st), st.dayMap, c, st.avg),
     highlights: highlightsPdf(st, rows, c),
     days: daysPdf(rows, c), footer: footerText()
   };
@@ -2652,7 +2657,7 @@ function rangePdfData(from, to, cats) {
     stats: [{ label: 'Days', value: String(r.days) }, { label: 'Entries', value: String(r.count) }, { label: 'Daily average', value: `${money(r.avg, code, { avg: true })} ${code}` },
       { label: 'Categories', value: cats && cats.length ? String(cats.length) : 'All' }],
     categories: catRowsPdf(r.cats, r.total, code),
-    chart: chartPdf(r.from, r.days, r.dayMap, code, r.avg),
+    chart: chartPdf(Array.from({ length: r.days }, (x, i) => sod(addDays(r.from, i))), r.dayMap, code, r.avg),
     highlights: highlightsPdf({ hiDay: r.hiDay, cats: r.cats, total: r.total }, r.rows, code).concat(cats && cats.length ? [] : []),
     days: daysPdf(r.rows, code), footer: `${footerText()} \u00b7 ${catTxt}${r.other ? ` \u00b7 ${plural(r.other, 'expense')} in other currencies not included` : ''}`
   };
@@ -2771,9 +2776,11 @@ function readNum(id) {
   const v = el ? parseAmount(el.value) : null;
   return v != null && v > 0 ? v : null;
 }
+// the last past period that ended before this one started (a new start date can't go before it)
+const prevPeriod = p => S.periods.filter(x => x.id !== p.id && x.end != null && x.end <= p.start + DAY).sort((a, b) => b.end - a.end)[0];
 function openStartDate(p) {
   const first = p.items.length ? Math.min(...p.items.map(i => i.ts)) : Date.now();
-  const prev = savedList()[0];
+  const prev = prevPeriod(p);
   const maxTs = Math.min(first, Date.now());
   openSheet(`${head('Change start date', 'Expenses already in this period stay in it.')}
     <label class="fl">Start date<input id="sdIn" class="field" type="date" ${prev ? `min="${dateKey(prev.end)}"` : ''} max="${dateKey(maxTs)}" value="${dateKey(p.start)}"></label>
@@ -2958,8 +2965,8 @@ const A = {
     const p = byId(el.dataset.id), v = parseKey(($('#sdIn') || {}).value);
     if (!p || !v) { toast('Pick a date'); return; }
     const first = p.items.length ? Math.min(...p.items.map(i => i.ts)) : Date.now();
-    const prev = savedList()[0];
-    let s2 = clamp(sod(v), prev ? sod(prev.end) : -Infinity, sod(Math.min(first, Date.now())));
+    const prev = prevPeriod(p), hi = sod(Math.min(first, Date.now()));
+    let s2 = clamp(sod(v), prev ? Math.min(sod(prev.end), hi) : -Infinity, hi);
     p.start = s2;
     persist(); closeSheet(); refresh();
     toast(`Start date: ${fMDY(s2)}`);
@@ -2976,19 +2983,26 @@ const A = {
   },
   end() { openEnd(); },
   endOk() { endOk(); },
-  reopen(el) {
+  activate(el) {
     const p = elPeriod(el), c = cur();
-    if (!canReopen(p)) return;
+    if (!canActivate(p) || !c) return;
+    const title = pTitle(p), empty = !c.items.length;
     confirmSheet({
-      title: `Reopen \u201c${esc(pTitle(p))}\u201d?`, text: 'It becomes your current period again. The empty new period is removed.', ok: 'Reopen',
+      title: `Make \u201c${esc(title)}\u201d the current period?`,
+      text: `New expenses go into it and it shows on Home. ${empty ? 'Your current period has no expenses, so it\u2019s removed.' : `Your current period (${plural(c.items.length, 'expense')}) is ended today and saved in Periods.`} You can switch back the same way any time.`,
+      ok: 'Make it current',
       onOk: () => {
-        const before = snapshot();
-        S.periods = S.periods.filter(x => x.id !== c.id);
+        const before = snapshot(), now = Date.now();
+        if (empty) S.periods = S.periods.filter(x => x.id !== c.id);
+        else c.end = now;
+        // the days it was not active are not counted in its days and daily average
+        const g0 = addDays(sod(p.end), 1), g1 = addDays(sod(now), -1);
+        if (g0 <= g1) p.gaps = (p.gaps || []).concat([[g0, g1]]);
         p.end = null;
         persist();
         ui.tab = 'home'; ui.stack = [];
         render(); window.scrollTo(0, 0);
-        withUndo(`\u201c${pTitle(p)}\u201d reopened`, before);
+        withUndo(`\u201c${title}\u201d is now the current period`, before);
       }
     });
   },
