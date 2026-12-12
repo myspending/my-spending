@@ -608,30 +608,53 @@ body.wide .kb{border-radius:0 0 24px 24px;padding-bottom:12px}
 body.wide #tabbar{left:50%;right:auto;transform:translateX(-50%);width:520px;max-width:calc(100vw - 32px);margin:0}
 
 /* ---------------- opening animation ----------------
- * Only when the app starts fresh (after it was swiped away), never when you come back to it. In the card's color.
- * "writing" (default): the big name is written letter by letter, then everything moves up and the app shows.
- * "card": the screen shrinks into the card on Home and the name lands on the card's logo. */
+ * Only when the app starts fresh (after it was swiped away), never when you come back to it. In the card's color,
+ * stretched to the length chosen in Settings (1–5 s). Styles: writing, count (up), wallet, card. */
 #splash{display:none}
-html.app-open #splash{position:fixed;inset:0;z-index:300;display:block;pointer-events:none;animation:spSafe 0s linear 5s forwards}
+html.app-open #splash{position:fixed;inset:0;z-index:300;display:block;pointer-events:none;animation:spSafe 0s linear 8s forwards}
 #spCard{position:fixed;left:0;top:0;width:100%;height:100%;margin:0;border-radius:0;box-shadow:none;transition:none}
-html[data-splash="writing"] #spCard{box-shadow:0 14px 40px rgba(0,0,0,.35)}
 .sp-name{position:fixed;left:50%;top:50%;z-index:2;transform:translate(-50%,-50%);transform-origin:0 0;color:#fff;white-space:nowrap;
   font-size:clamp(44px,12vw,68px);font-weight:600;line-height:1.04;letter-spacing:-.01em}
 .sp-name .w{display:block}
 .sp-name i{font-style:normal}
 .sp-name b{font-weight:inherit}
-html[data-card="pearl"] .sp-name{color:#1C1C22}
-html[data-card="rose"] .sp-name{color:#3A2320}
-/* writing: a pen line moves along each letter as it appears */
+.sp-sweep,.sp-num{display:none}
+html[data-card="pearl"] .sp-name,html[data-card="pearl"] .sp-num{color:#1C1C22}
+html[data-card="rose"] .sp-name,html[data-card="rose"] .sp-num{color:#3A2320}
+/* writing: the big name is written letter by letter with a pen line, then it all moves up */
+html[data-splash="writing"] #spCard{box-shadow:0 14px 40px rgba(0,0,0,.35)}
 html[data-splash="writing"] .sp-name{font-size:clamp(62px,17.5vw,112px);letter-spacing:-.025em;line-height:1.02;transform-origin:50% 50%}
 html[data-splash="writing"] .sp-name i{position:relative;display:inline-block}
 html[data-splash="writing"] .sp-name b{display:inline-block;clip-path:inset(-30% 100% -30% -10%)}
 html[data-splash="writing"] .sp-name i::after{content:'';position:absolute;top:14%;bottom:6%;left:0;width:.055em;border-radius:.03em;background:currentColor;opacity:0}
-html[data-splash="writing"] #splash.go .sp-name b{animation:spWrite 80ms linear forwards;animation-delay:calc(var(--d) * 80ms)}
-html[data-splash="writing"] #splash.go .sp-name i::after{animation:spPen 80ms linear forwards;animation-delay:calc(var(--d) * 80ms)}
+html[data-splash="writing"] #splash.go .sp-name b{animation:spWrite var(--st,80ms) linear forwards;animation-delay:calc(var(--d) * var(--st,80ms))}
+html[data-splash="writing"] #splash.go .sp-name i::after{animation:spPen var(--st,80ms) linear forwards;animation-delay:calc(var(--d) * var(--st,80ms))}
+/* count up: this period's total counts up under the name, then it all zooms away */
+html[data-splash="count"] .sp-name{top:31%;font-size:clamp(34px,9.5vw,58px);transform-origin:50% 50%}
+html[data-splash="count"] .sp-num{display:block;position:fixed;left:0;right:0;top:46%;z-index:2;text-align:center;color:#fff;opacity:0;transform:translateY(12px)}
+html[data-splash="count"] #splash.go .sp-num{animation:spNumIn .45s cubic-bezier(.2,.8,.2,1) forwards}
+.sp-num .sp-l{display:block;font-size:15px;font-weight:600;opacity:.8;margin-bottom:4px;letter-spacing:.01em}
+.sp-num b{font-size:clamp(46px,13.5vw,84px);font-weight:700;letter-spacing:-.035em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sp-num small{font-size:17px;font-weight:600;opacity:.8;margin-left:6px}
+/* wallet: your card flips in over a dark background, a light passes over it, then it slides into its place on Home */
+html[data-splash="wallet"] .sp-name{display:none}
+html[data-splash="wallet"] #spCard::after{content:'';position:absolute;inset:0;z-index:1;background:rgba(0,0,0,.52)}
+.sp-wcard{position:fixed!important;margin:0!important;z-index:3;opacity:0;box-shadow:0 34px 60px -24px rgba(0,0,0,.65)!important;transition:none!important}
+.mc>.sp-shine{position:absolute;top:-30%;bottom:-30%;left:0;width:45%;z-index:2;pointer-events:none;
+  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.38),rgba(255,255,255,0));transform:translateX(-160%) skewX(-18deg)}
+/* card: a light passes while the name shows, then the screen shrinks into the card on Home */
+html[data-splash="card"] #splash.go .sp-sweep{display:block;position:fixed;top:-25%;bottom:-25%;left:0;width:55%;z-index:1;
+  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.2),rgba(255,255,255,0));transform:translateX(-150%) skewX(-18deg);animation:spSweep var(--hold,1s) ease-in-out forwards}
 @keyframes spWrite{from{clip-path:inset(-30% 100% -30% -10%)}to{clip-path:inset(-30% -12% -30% -10%)}}
 @keyframes spPen{0%{left:0;opacity:1}99%{left:100%;opacity:1}100%{left:100%;opacity:0}}
+@keyframes spNumIn{to{opacity:1;transform:none}}
+@keyframes spSweep{to{transform:translateX(260%) skewX(-18deg)}}
 @keyframes spSafe{to{opacity:0;visibility:hidden}}
+/* the Length slider in Settings */
+.ck[hidden]{display:none}
+.intro-len{padding-bottom:12px}
+.intro-len input[type=range]{display:block;width:calc(100% - 4px);margin:4px 2px 0;accent-color:var(--blue)}
+.len-ticks{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mut);padding:2px 2px 0}
 /* no scroll bars anywhere (pages still scroll as usual) */
 html,body,*{scrollbar-width:none}
 ::-webkit-scrollbar{display:none;width:0;height:0}
