@@ -36,7 +36,7 @@ html[data-card="ruby"]{--acc1:#E2506A;--acc2:#A31E36}
 html[data-card="orange"]{--acc1:#FFB061;--acc2:#F26A00}
 
 *{box-sizing:border-box;margin:0;padding:0}
-html{background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html{background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}
 html,body{min-height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased;
   background:var(--bg);color:var(--ink);line-height:1.4;font-size:16px;overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;
@@ -53,6 +53,8 @@ bdi{unicode-bidi:isolate}
 [hidden]{display:none!important}
 html.locked,html.locked body{overflow:hidden}
 #view{padding:var(--st) 0 calc(var(--tbb) + 112px);min-height:100vh;max-width:600px;margin:0 auto}
+/* nothing can stick out sideways, so the page never slides or zooms out like a website */
+body:not(.wide) #view{overflow-x:clip}
 body.no-tabs #view{padding-bottom:calc(var(--sb) + 24px)}
 body.no-tabs #tabbar,body.no-tabs::after{display:none}
 .red{color:var(--red)}
@@ -157,7 +159,7 @@ button.mc:active{transform:scale(.985)}
   background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 14px 20px -14px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.28);transition:transform .15s}
 button.cs:active{transform:translateY(-3px)}
 .cs::after{content:'';position:absolute;right:-60px;top:-80px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.2),transparent 65%);pointer-events:none}
-.cs.big{position:relative;margin:4px 16px 0;height:168px;left:auto;right:auto}
+.cs.big{position:relative;margin:4px 16px 0;height:168px;left:auto;right:auto;width:auto}
 .cs-row{position:absolute;left:14px;right:14px;display:flex;align-items:center;gap:11px;z-index:1}
 .cs-row.tp{top:13px}
 .cs-row.bt{bottom:11px}
@@ -200,6 +202,9 @@ button.row:active,.row-main:active,.cbr:active{opacity:.55}
 .dbg{width:40px;height:40px;border-radius:11px;background:var(--fill);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;flex:none}
 .dbg b{font-size:15px;font-weight:700}
 .dbg span{font-size:9px;font-weight:700;color:var(--mut);letter-spacing:.04em;margin-top:2px}
+/* date badges in a category's list take the category's color */
+.dbg.cc{background:linear-gradient(180deg,var(--a),var(--b));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}
+.dbg.cc span{color:rgba(255,255,255,.88)}
 .cb{width:42px;height:30px;border-radius:8px;background:var(--fill);display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;letter-spacing:.02em;color:var(--ink);flex:none}
 .ck{color:var(--blue);display:flex;flex:none}
 .okc{color:var(--green);display:flex;align-items:center;gap:6px;font-size:15px;flex:none}
@@ -536,3 +541,68 @@ html.locked .toast{top:calc(var(--st) + 12px);bottom:auto;transform:translateY(-
 html.locked .toast.show{transform:none}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:.01ms!important}}
+
+/* ---------------- iPad and other wide screens ----------------
+ * Same design, more room: two columns on Home and Insights, list + details side by side
+ * for Periods and Settings, windows in the middle of the screen. Phones are unchanged. */
+.split-r .pg,body.wide .pg{max-width:760px;margin:0 auto}
+body.wide #view{max-width:1180px;padding-left:12px;padding-right:12px}
+body.wide header.lt{padding-left:24px;padding-right:20px}
+body.wide .hgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto 1fr;
+  grid-template-areas:"card cats" "tiles cats" "nudge cats" "recent cats";column-gap:8px;align-items:start}
+body.wide .hgrid.nocats{grid-template-areas:"card cats" "tiles recent" "nudge recent" ". recent"}
+body.wide .h-card{grid-area:card}
+body.wide .h-tiles{grid-area:tiles}
+body.wide .h-nudge{grid-area:nudge}
+body.wide .h-cats{grid-area:cats}
+body.wide .h-recent{grid-area:recent}
+body.wide .h-cats .sh{padding-top:8px}
+body.wide .mc:not(.sm){height:240px}
+body.wide .igrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:8px;align-items:start}
+body.wide .igrid .i-b .sh{padding-top:14px}
+body.wide #view>.seg{max-width:440px;margin-left:16px}
+body.wide .ob{max-width:560px;margin:0 auto}
+body.wide .ccg{grid-template-columns:repeat(4,1fr)}
+body.wide .ccg .mini{height:84px}
+body.wide .add-cats{grid-template-columns:repeat(6,1fr)}
+
+/* list on the left, details on the right */
+body.split-on #view{max-width:none;padding:0}
+.split{display:grid;grid-template-columns:minmax(360px,40%) minmax(0,1fr);height:100vh;height:100dvh}
+.split-l,.split-r{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.pane{padding-top:var(--st);padding-bottom:calc(var(--tbb) + 112px)}
+.split-l{border-right:1px solid var(--line)}
+.split-l .row.sel{background:var(--fill);margin:0 -10px;padding:0 10px;width:calc(100% + 20px);border-radius:12px;border-bottom-color:transparent}
+.split-l .row.sel+.row{border-top:0}
+.split-l .pill.sel{background:var(--btn);color:var(--btnink)}
+.split-l .chv{display:none}
+.split-l .row-v{max-width:50%}
+.split-l .mc.sel{outline:3px solid var(--blue);outline-offset:3px}
+
+
+/* windows open in the middle of the screen */
+body.wide .sheet{left:50%;right:auto;top:50%;bottom:auto;width:min(560px,calc(100vw - 48px));max-width:none;max-height:min(86vh,860px);margin:0;
+  border-radius:24px;padding-bottom:20px;opacity:0;transform:translate(-50%,-47%) scale(.97);transition:transform .26s cubic-bezier(.2,.8,.2,1),opacity .2s;box-shadow:0 24px 60px rgba(0,0,0,.25)}
+body.wide .sheet.shown{opacity:1;transform:translate(-50%,-50%)}
+body.wide .sheet.tall{height:min(86vh,860px)}
+body.wide .sheet.tall.fit{height:auto}
+body.wide .grab{visibility:hidden;height:2px}
+/* the Add window is as tall as what's in it */
+body.wide .sheet.full{top:50%;display:flex;flex-direction:column;height:auto;max-height:min(90vh,900px);border-radius:24px;padding:0}
+body.wide .add{height:auto;flex:1 1 auto;min-height:0}
+body.wide .add-scroll{flex:1 1 auto}
+body.wide .kb{border-radius:0 0 24px 24px;padding-bottom:12px}
+/* iPad turned sideways: keypad on the right, so nothing is hidden */
+@media (max-height:900px){
+  body.wide .sheet.full{width:min(880px,calc(100vw - 48px))}
+  body.wide .add{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto minmax(0,1fr)}
+  body.wide .add .grab{display:none}
+  body.wide .add .snav{grid-column:1/-1;grid-row:1}
+  body.wide .add-scroll{grid-column:1;grid-row:2;min-height:0}
+  body.wide .kb{grid-column:2;grid-row:2;display:flex;flex-direction:column;justify-content:flex-end;border-radius:0 0 24px 0;padding:12px 10px 14px}
+  body.wide .kb .keys{width:100%;max-width:none;margin:0}
+  body.wide .key{height:56px}
+}
+
+/* tab bar in the middle */
+body.wide #tabbar{left:50%;right:auto;transform:translateX(-50%);width:520px;max-width:calc(100vw - 32px);margin:0}

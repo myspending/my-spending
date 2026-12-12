@@ -1,5 +1,5 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.0.4';
+const VERSION = '2.0.7';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',

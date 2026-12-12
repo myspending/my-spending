@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 
-const VERSION = '2.0.4';
+const VERSION = '2.0.7';
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -306,7 +306,8 @@ const defSettings = () => ({
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
-const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], settings: defSettings() });
+const blankSync = () => ({ del: { i: {}, p: {}, c: {} }, orderU: 0, setU: 0 });
+const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], settings: defSettings(), sync: blankSync() });
 const okCode = c => typeof c === 'string' && /^[A-Z]{3}$/.test(c);
 
 function normCats(list) {
@@ -316,7 +317,9 @@ function normCats(list) {
     const name = String(c.name || '').trim().slice(0, 30);
     if (!name) continue;
     seen.add(c.id);
-    out.push({ id: c.id, name, icon: P[c.icon] ? c.icon : 'tag', color: clamp(Math.round(num(c.color)), 0, PAL.length - 1), hidden: !!c.hidden && c.id !== 'other' });
+    const nc = { id: c.id, name, icon: P[c.icon] ? c.icon : 'tag', color: clamp(Math.round(num(c.color)), 0, PAL.length - 1), hidden: !!c.hidden && c.id !== 'other' };
+    if (num(c.u)) nc.u = num(c.u);
+    out.push(nc);
   }
   if (!out.length) return DEF_CATS.map(c => Object.assign({ hidden: false }, c));
   if (!seen.has('other')) out.push(Object.assign({ hidden: false }, DEF_CATS[DEF_CATS.length - 1]));
@@ -372,6 +375,7 @@ function normalize(raw) {
       currency: okCode(p.currency) ? p.currency : out.settings.mainCurrency, items: []
     };
     if (p.imp) np.imp = String(p.imp);
+    if (num(p.u)) np.u = num(p.u);
     if (Array.isArray(p.gaps)) {
       const g = p.gaps.filter(x => Array.isArray(x) && Number.isFinite(+x[0]) && Number.isFinite(+x[1]) && +x[0] <= +x[1]).map(x => [+x[0], +x[1]]).slice(0, 200);
       if (g.length) np.gaps = g;
@@ -388,10 +392,18 @@ function normalize(raw) {
       const ni = { id, amt, cat: catIds.has(it.cat) ? it.cat : 'other', note: String(it.note || '').slice(0, 120), ts, c: num(it.c) || ts };
       if (okCode(it.oc) && it.oc !== np.currency && Math.round(+it.oa) > 0 && num(it.rate) > 0) { ni.oc = it.oc; ni.oa = Math.round(+it.oa); ni.rate = +it.rate; }
       if (it.imp) ni.imp = String(it.imp);
+      ni.u = num(it.u) || ni.c;
       np.items.push(ni);
     }
     out.periods.push(np);
   }
+  out.sync = blankSync();
+  const sy = s.sync && typeof s.sync === 'object' ? s.sync : {};
+  for (const t of ['i', 'p', 'c']) {
+    const src = sy.del && sy.del[t] && typeof sy.del[t] === 'object' ? sy.del[t] : {};
+    for (const id of Object.keys(src)) if (num(src[id]) > 0) out.sync.del[t][id] = num(src[id]);
+  }
+  out.sync.orderU = num(sy.orderU); out.sync.setU = num(sy.setU);
   out.periods.sort((a, b) => a.start - b.start);
   const open = out.periods.filter(p => p.end == null);
   for (const p of open.slice(0, -1)) p.end = Math.max(p.start, ...p.items.map(i => i.ts));
@@ -419,13 +431,47 @@ let saveWarned = false;
 function write() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); saveWarned = false; return true; }
   catch (e) {
-    if (!saveWarned) toast('Could not save on this iPhone. Storage may be full \u2014 make a backup now.', { ms: 9000 });
+    if (!saveWarned) toast(`Could not save on this ${deviceName()}. Storage may be full \u2014 make a backup now.`, { ms: 9000 });
     saveWarned = true;
     return false;
   }
 }
 // call after every change the user makes: saves, and schedules the GitHub copy
-function persist() { S.settings.changedAt = Date.now(); const ok = write(); ghSchedule(); return ok; }
+/* ---------------- change tracking (for sync between devices) ---------------- */
+const SHARED_SETTINGS = ['cardColor', 'mainCurrency', 'favorites', 'manualRates'];
+const sigItem = (it, pid) => JSON.stringify([pid, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.rate || 0]);
+const sigPeriod = p => JSON.stringify([p.name, p.start, p.end, p.currency, p.gaps || null]);
+const sigCat = c => JSON.stringify([c.name, c.icon, c.color, c.hidden]);
+const sigShared = st => JSON.stringify(SHARED_SETTINGS.map(k => st.settings[k]));
+function signatures(st) {
+  const m = new Map();
+  for (const p of st.periods) { m.set('p:' + p.id, sigPeriod(p)); for (const it of p.items) m.set('i:' + it.id, sigItem(it, p.id)); }
+  for (const c of st.categories) m.set('c:' + c.id, sigCat(c));
+  m.set('order', st.categories.map(c => c.id).join(','));
+  m.set('set', sigShared(st));
+  return m;
+}
+let shadow = null;   // what the data looked like after the last save or sync
+function stampChanges() {
+  const now = Date.now(), next = signatures(S), sy = S.sync || (S.sync = blankSync());
+  if (shadow) {
+    for (const p of S.periods) {
+      if (shadow.get('p:' + p.id) !== next.get('p:' + p.id)) p.u = now;
+      for (const it of p.items) if (shadow.get('i:' + it.id) !== next.get('i:' + it.id)) it.u = now;
+    }
+    for (const c of S.categories) if (shadow.get('c:' + c.id) !== next.get('c:' + c.id)) c.u = now;
+    if (shadow.get('order') !== next.get('order')) sy.orderU = now;
+    if (shadow.get('set') !== next.get('set')) sy.setU = now;
+    for (const k of shadow.keys()) {
+      const t = k[0];
+      if ((t === 'i' || t === 'p' || t === 'c') && k[1] === ':' && !next.has(k)) sy.del[t][k.slice(2)] = now;
+    }
+  }
+  // something that is back (e.g. after Undo) is no longer deleted
+  for (const k of next.keys()) { const t = k[0]; if ((t === 'i' || t === 'p' || t === 'c') && k[1] === ':') delete sy.del[t][k.slice(2)]; }
+  shadow = next;
+}
+function persist() { S.settings.changedAt = Date.now(); stampChanges(); const ok = write(); ghSchedule(); return ok; }
 function askPersistent() {
   try {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => { if (!p) return navigator.storage.persist(); }).catch(() => {});
@@ -629,21 +675,38 @@ const ui = { tab: 'home', stack: [], insights: uiPrefs.insights || 'year', iy: n
 let ob = { currency: 'EGP', start: null };
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isIPad = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function deviceName() { return isIPad ? 'iPad' : isIOS ? 'iPhone' : 'device'; }
 const standalone = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
 const gate = () => isIOS && !standalone && !uiPrefs.browserOk;
 
+/* iPad and other wide screens: two columns, and a list with its details side by side for Periods and Settings */
+let mqWide = null;
+try { mqWide = window.matchMedia('(min-width: 700px) and (min-height: 500px)'); } catch (e) { mqWide = null; }
+const isWide = () => !!(mqWide && mqWide.matches);
+const SPLIT_TABS = { periods: true, settings: true };
+let inSplit = false, clickFromLeft = false;
+const rightPane = () => $('.split-r');
+function scrollTopNow(y = 0) { const r = inSplit && rightPane(); if (r) r.scrollTop = y; else window.scrollTo(0, y); }
+
 const topPage = () => ui.stack[ui.stack.length - 1];
+// what the right side shows before anything is picked
+const splitDefault = () => ui.tab === 'periods' ? { page: 'period', id: cur().id, y: 0 } : { page: 'backup', y: 0 };
 function go(page, params = {}) {
-  ui.stack.push(Object.assign({ page, y: window.scrollY }, params));
+  // in the list + detail layout, something picked in the list replaces what's on the right;
+  // going deeper from the right side keeps a way back
+  if (inSplit && clickFromLeft) ui.stack = [];
+  else if (inSplit && !ui.stack.length) ui.stack.push(splitDefault());
+  ui.stack.push(Object.assign({ page, y: inSplit && rightPane() ? rightPane().scrollTop : window.scrollY }, params));
   render();
-  window.scrollTo(0, 0);
+  scrollTopNow(0);
 }
 function back() {
   const top = ui.stack.pop();
   render();
-  window.scrollTo(0, top ? top.y : 0);
+  scrollTopNow(top ? top.y : 0);
 }
-function setTab(t) { ui.tab = t; ui.stack = []; render(); window.scrollTo(0, 0); }
+function setTab(t) { ui.tab = t; ui.stack = []; render(); scrollTopNow(0); window.scrollTo(0, 0); }
 
 /* ---------------- theme ---------------- */
 let mq = null;
@@ -663,18 +726,23 @@ function applyTheme() {
 if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (S) applyTheme(); });
 
 /* ---------------- render ---------------- */
+// Settings pages and the row that opens each (to mark the open one in the list)
+const SETTINGS_ROW = { cardColor: 'cardColor', categories: 'categories', favorites: 'favorites', rates: 'rates', backup: 'goBackup', github: 'github', importer: 'importer', preview: 'importer', help: 'help' };
 function render() {
   applyTheme();
   let html, noTabs = false;
+  const wide = isWide();
+  inSplit = false;
   if (gate()) { html = viewInstall(); noTabs = true; }
   else if (!S.periods.length) {
     // before the first period only the GitHub page can open (to restore from GitHub)
     const pg = topPage();
     if (pg && pg.page !== 'github') ui.stack = [];
-    html = pg && pg.page === 'github' ? PAGES.github(pg) : viewOnboarding();
+    html = pg && pg.page === 'github' ? `<div class="pg">${PAGES.github(pg)}</div>` : viewOnboarding();
     noTabs = true;
   }
   else {
+    inSplit = wide && !!SPLIT_TABS[ui.tab];
     html = null;
     // a page returns null when what it shows no longer exists (e.g. a deleted period); then go back
     while (ui.stack.length) {
@@ -683,21 +751,51 @@ function render() {
       if (html != null) break;
       ui.stack.pop();
     }
-    if (html == null) html = TABS[ui.tab]();
+    if (inSplit) {
+      let right = html;
+      if (right == null) { const d = splitDefault(); right = PAGES[d.page](d); }
+      html = `<div class="split"><div class="split-l"><div class="pane">${TABS[ui.tab]()}</div></div><div class="split-r"><div class="pg pane">${right}</div></div></div>`;
+    } else if (html != null) html = `<div class="pg">${html}</div>`;
+    else html = TABS[ui.tab]();
   }
   document.body.classList.toggle('no-tabs', noTabs);
+  document.body.classList.toggle('wide', wide);
+  document.body.classList.toggle('split-on', inSplit);
   $('#view').innerHTML = html;
+  if (inSplit) markSelected();
   $$('#tabbar .tab').forEach(b => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 }
-// re-render keeping the scroll position
-function refresh() { const y = window.scrollY; render(); window.scrollTo(0, y); }
+// show which row's details are open on the right
+function markSelected() {
+  const root = ui.stack[0] || splitDefault();
+  let sel = null;
+  if (ui.tab === 'periods') {
+    if (root.page === 'period') sel = $(`.split-l [data-act="openPeriod"][data-id="${root.id}"]`);
+    else if (root.page === 'compare') sel = $('.split-l [data-act="compare"]');
+  } else if (ui.tab === 'settings') {
+    const act = SETTINGS_ROW[root.page];
+    if (act) sel = $(`.split-l .row[data-act="${act}"]`);
+  }
+  if (sel) sel.classList.add('sel');
+}
+// re-render keeping the scroll positions
+function refresh() {
+  const y = window.scrollY, l = $('.split-l'), r = $('.split-r');
+  const ly = l ? l.scrollTop : 0, ry = r ? r.scrollTop : 0;
+  render();
+  window.scrollTo(0, y);
+  const l2 = $('.split-l'), r2 = $('.split-r');
+  if (l2) l2.scrollTop = ly;
+  if (r2) r2.scrollTop = ry;
+}
 
 /* ---------------- shared bits of HTML ---------------- */
 const largeHeader = (title, right = '') => `<header class="lt"><h1>${title}</h1>${right ? `<div class="lt-r">${right}</div>` : ''}</header>`;
 const iconBtn = (act, icon, label, extra = '') => `<button class="rb" data-act="${act}" aria-label="${label}"${extra}>${ic(icon, 18, 2)}</button>`;
 function navBar(title = '', right = '') {
   const prev = !S.periods.length ? 'Back' : ui.stack.length > 1 ? (PAGE_TITLES[ui.stack[ui.stack.length - 2].page] || 'Back') : (TAB_TITLES[ui.tab] || 'Back');
-  return `<nav class="nb"><button class="nb-back" data-act="back">${ic('left', 24, 2.4)}<span>${esc(prev)}</span></button><span class="nb-t">${esc(title)}</span><span class="nb-r">${right}</span></nav>`;
+  const backBtn = inSplit && ui.stack.length <= 1 ? '<span></span>' : `<button class="nb-back" data-act="back">${ic('left', 24, 2.4)}<span>${esc(prev)}</span></button>`;
+  return `<nav class="nb">${backBtn}<span class="nb-t">${esc(title)}</span><span class="nb-r">${right}</span></nav>`;
 }
 const bigTitle = t => `<h1 class="bt">${t}</h1>`;
 const secHead = (title, right = '') => `<div class="sh"><h2>${title}</h2>${right ? `<div class="sh-r">${right}</div>` : ''}</div>`;
@@ -722,7 +820,7 @@ function itemRow(it, p, mode = 'recent') {
   const title = it.note ? `<bdi>${esc(it.note)}</bdi>` : esc(c.name);
   const sub = mode === 'day' ? (it.note ? esc(c.name) : '') : mode === 'cat' ? '' : `${esc(c.name)} \u00b7 ${dateShort(it.ts)}`;
   const icon = mode === 'cat'
-    ? `<span class="dbg"><b>${new Date(it.ts).getDate()}</b><span>${MONTHS[new Date(it.ts).getMonth()].toUpperCase()}</span></span>`
+    ? `<span class="dbg cc" style="${catGrad(c)}"><b>${new Date(it.ts).getDate()}</b><span>${MONTHS[new Date(it.ts).getMonth()].toUpperCase()}</span></span>`
     : catIcon(it.cat, 38, 19);
   const amt = it.oc
     ? `${money(it.oa, it.oc)} ${esc(it.oc)}<small>\u2248 ${money(it.amt, p.currency)} ${esc(p.currency)}</small>`
@@ -893,19 +991,19 @@ function catStack(p, st) {
 TABS.home = () => {
   const p = cur(), st = stats(p);
   let h = largeHeader('My Spending', iconBtn('filter', 'filter', 'Filter by dates') + iconBtn('pdf', 'pdf', 'Export PDF report', ` data-id="${p.id}"`));
-  h += `<div class="mcw">${mainCardHTML(p, { st, act: 'openPeriod', details: true })}</div>`;
-  h += tilesHTML(p, st);
-  h += backupNudge();
+  let g = `<div class="h-card"><div class="mcw">${mainCardHTML(p, { st, act: 'openPeriod', details: true })}</div></div>`;
+  g += `<div class="h-tiles">${tilesHTML(p, st)}</div>`;
+  const nudge = backupNudge();
+  if (nudge) g += `<div class="h-nudge">${nudge}</div>`;
   if (!st.count) {
-    h += emptyState('plus', 'No expenses yet', 'Tap the <b>+</b> button to add your first one: type the amount, pick a category, save.');
-    return h;
+    g += `<div class="h-recent">${emptyState('plus', 'No expenses yet', 'Tap the <b>+</b> button to add your first one: type the amount, pick a category, save.')}</div>`;
+    return h + `<div class="hgrid">${g}</div>`;
   }
   const hide = S.settings.hideCats;
-  h += secHead('Categories', `<button class="pill" data-act="toggleCats" aria-pressed="${!hide}">${ic(hide ? 'eye' : 'eyeOff', 15, 2.2)}${hide ? 'Show' : 'Hide'}</button><button class="lnk" data-act="allCats" data-pid="${p.id}">See all</button>`);
-  if (!hide) h += catStack(p, st);
-  h += secHead('Recent', `<button class="lnk" data-act="openPeriod" data-id="${p.id}" data-to="exp">See all</button>`);
-  h += `<div class="list">${sortItems(p.items).slice(0, 5).map(it => itemRow(it, p, 'recent')).join('')}</div>`;
-  return h;
+  g += `<div class="h-cats">${secHead('Categories', `<button class="pill" data-act="toggleCats" aria-pressed="${!hide}">${ic(hide ? 'eye' : 'eyeOff', 15, 2.2)}${hide ? 'Show' : 'Hide'}</button><button class="lnk" data-act="allCats" data-pid="${p.id}">See all</button>`)}${hide ? '' : catStack(p, st)}</div>`;
+  g += `<div class="h-recent">${secHead('Recent', `<button class="lnk" data-act="openPeriod" data-id="${p.id}" data-to="exp">See all</button>`)}
+    <div class="list">${sortItems(p.items).slice(0, isWide() ? 8 : 5).map(it => itemRow(it, p, 'recent')).join('')}</div></div>`;
+  return h + `<div class="hgrid${hide ? ' nocats' : ''}">${g}</div>`;
 };
 
 /* one category inside a period */
@@ -1150,7 +1248,7 @@ function openCatSheet(id, from) {
     <p class="gl">Color</p><div class="dots">${PAL.map((x, i) => `<button class="dot" data-act="catColor" data-i="${i}" style="background:linear-gradient(180deg,${x[0]},${x[1]})" aria-label="Color ${i + 1}"></button>`).join('')}</div>
     <p class="gl">Icon</p><div class="igr">${CAT_ICONS.map(n => `<button class="ig" data-act="catIcon" data-i="${n}" aria-label="${n}">${ic(n, 21, 1.9)}</button>`).join('')}</div>
     ${c ? `<div class="list mt"><div class="row set"><span class="row-b"><span class="row-t">Show in Add expense</span></span>${toggle(!e.hidden, 'catHide')}</div></div>
-      ${c.id !== 'other' ? `<button class="btn red mt" data-act="catDelete">${ic('trash', 18, 2)}Delete category</button><p class="fn center">${count ? `Its ${plural(count, 'expense')} will move to Other.` : 'It has no expenses.'}</p>` : '<p class="fn center">\u201cOther\u201d can\u2019t be deleted. You can rename it.</p>'}` : '<p class="fn">You can rename, recolor or reorder it any time in Settings \u203a Categories.</p>'}`, { kind: 'cat', tall: true });
+      ${c.id !== 'other' ? `<button class="btn red mt" data-act="catDelete">${ic('trash', 18, 2)}Delete category</button><p class="fn center">${count ? `Its ${plural(count, 'expense')} will move to Other.` : 'It has no expenses.'}</p>` : '<p class="fn center">\u201cOther\u201d can\u2019t be deleted. You can rename it.</p>'}` : '<p class="fn">You can rename, recolor or reorder it any time in Settings \u203a Categories.</p>'}`, { kind: 'cat', tall: true, cls: 'fit' });
   drawCatPrev();
 }
 function drawCatPrev() {
@@ -1310,8 +1408,15 @@ function chgChip(a, b, invert = false) {
   const up = invert ? p < 0 : p > 0;
   return `<span class="chg ${up ? 'up' : 'dn'}">${p > 0 ? '+' : ''}${p}%</span>`;
 }
+// width of a chart inside a card: the screen (or the right side on iPad) minus margins
+function chartW() {
+  const vw = window.innerWidth;
+  let w = inSplit ? vw - Math.max(360, vw * 0.4) : vw;
+  if (isWide()) w = Math.min(w, 760);
+  return Math.max(250, Math.round(w - 64));
+}
 function runningSvg(A, B, nDays, code) {
-  const w = 326, h = 128, pad = 6, right = 52;
+  const w = chartW(), h = 128, pad = 6, right = 52;
   const cum = x => {
     const out = []; let acc = 0;
     for (const d of dayListOf(x.p, x.st)) { acc += x.st.dayMap[d] || 0; out.push(acc); }
@@ -1431,9 +1536,8 @@ function insightsYear() {
     ${ys.loM >= 0 ? `<div><span class="k">Lowest month</span><span class="v">${MONTHS_LONG[ys.loM]} \u00b7 ${compact(ys.months[ys.loM], code)}</span></div>` : ''}
     <div><span class="k">Daily average</span><span class="v">${money(ys.avg, code, { avg: true })}<small>${esc(code)}</small></span></div>
     <div><span class="k">Entries</span><span class="v">${ys.count.toLocaleString('en-US')}</span></div></div>`;
-  h += secHead(`Top categories in ${y}`) + catBars(ys.cats, ys.total, code);
-  h += `<button class="btn lt mt" data-act="pdfYear" data-y="${y}" data-c="${code}">${ic('pdf', 18, 2)}Export ${y} PDF report</button>`;
-  return h;
+  return `<div class="igrid"><div class="i-a">${h}</div><div class="i-b">${secHead(`Top categories in ${y}`) + catBars(ys.cats, ys.total, code)}
+    <button class="btn lt mt" data-act="pdfYear" data-y="${y}" data-c="${code}">${ic('pdf', 18, 2)}Export ${y} PDF report</button></div></div>`;
 }
 function insightsMonth() {
   const now = new Date();
@@ -1460,9 +1564,8 @@ function insightsMonth() {
   h += `<div class="card"><div class="card-h"><b>${MONTHS_LONG[m]}</b><span>${isNow ? `${MONTHS[m]} 1 \u2013 today` : `${plural(ms.days, 'day')}`}</span></div>
     <div class="big">${money(ms.total, code)}<small>${esc(code)}</small></div><p class="card-s">Daily average ${money(ms.avg, code, { avg: true })} ${esc(code)}</p>${vs}
     ${barsHTML(days, labels, { on: isNow ? now.getDate() - 1 : -1, avg: ms.avg, avgLabel: money(ms.avg, code, { avg: true }) })}</div>`;
-  h += secHead('Top categories') + catBars(ms.cats, ms.total, code);
-  h += `<button class="btn lt mt" data-act="pdfRange" data-from="${a}" data-to="${Math.min(b, Date.now())}">${ic('pdf', 18, 2)}Export ${MONTHS_LONG[m]} PDF</button>`;
-  return h;
+  return `<div class="igrid"><div class="i-a">${h}</div><div class="i-b">${secHead('Top categories') + catBars(ms.cats, ms.total, code)}
+    <button class="btn lt mt" data-act="pdfRange" data-from="${a}" data-to="${Math.min(b, Date.now())}">${ic('pdf', 18, 2)}Export ${MONTHS_LONG[m]} PDF</button></div></div>`;
 }
 function insightsPeriod() {
   const p = cur(), st = stats(p), c = p.currency;
@@ -1483,9 +1586,8 @@ function insightsPeriod() {
   h += `<div class="card"><div class="card-h"><b>${esc(pTitle(p))}</b><span>${shortRange(p.start, Date.now())}</span></div>
     <div class="big">${money(st.total, c)}<small>${esc(c)}</small></div><p class="card-s">Daily average ${money(st.avg, c, { avg: true })} ${esc(c)} \u00b7 ${plural(st.days, 'day')}</p>${vs}
     ${barsHTML(days.length > 62 ? days.slice(-62) : days, days.length > 62 ? labels.slice(-62) : labels, { on: days.length - 1 > 61 ? 61 : days.length - 1, avg: st.avg, avgLabel: money(st.avg, c, { avg: true }) })}</div>`;
-  h += secHead('By category') + catBars(st.cats, st.total, c, { act: 'openCat', pid: p.id });
-  if (prev) h += `<button class="btn lt mt" data-act="compare">${ic('swap', 18, 2)}Compare periods</button>`;
-  return h;
+  return `<div class="igrid"><div class="i-a">${h}</div><div class="i-b">${secHead('By category') + catBars(st.cats, st.total, c, { act: 'openCat', pid: p.id })}
+    ${prev ? `<button class="btn lt mt" data-act="compare">${ic('swap', 18, 2)}Compare periods</button>` : ''}</div></div>`;
 }
 
 /* ---------------- filter by dates ---------------- */
@@ -1504,7 +1606,7 @@ function openFilter(prev) {
   const t = sod(Date.now());
   filt = prev ? Object.assign({}, prev) : { preset: 'month', from: presetRange('month')[0], to: t, cats: [] };
   openSheet(`${sheetNav('Filter', `<button class="snav-a" data-act="filtReset">Reset</button>`)}<div id="filtBody"></div>
-    <button class="btn mt" data-act="filtGo">Show results</button>`, { kind: 'filter', tall: true });
+    <button class="btn mt" data-act="filtGo">Show results</button>`, { kind: 'filter', tall: true, cls: 'fit' });
   drawFilter();
 }
 function drawFilter() {
@@ -1566,8 +1668,8 @@ TABS.settings = () => {
       ${r('favorites', 'star', '#FFCC00', 'Favorites', esc(st.favorites.slice(0, 3).join(', ') + (st.favorites.length > 3 ? '\u2026' : '')))}
       ${r('rates', 'swap', '#30B0C7', 'Exchange rates', st.rateAuto ? 'Automatic' : 'Manual')}</div>` +
     groupLabel('Your data') + `<div class="list">
-      ${r('goBackup', 'shield', '#007AFF', 'Backup and restore', lastB ? dateShort(lastB) : 'Never')}
-      ${r('github', 'github', 'linear-gradient(180deg,#4A515C,#24292F)', 'GitHub backup', gh)}
+      ${r('goBackup', 'shield', '#007AFF', 'Backup and sync', lastB ? dateShort(lastB) : 'Never')}
+      ${r('github', 'github', 'linear-gradient(180deg,#4A515C,#24292F)', 'GitHub sync', gh)}
       ${r('importer', 'importI', '#5856D6', 'Import from another app')}
       ${r('csv', 'table', '#34C759', 'Export CSV')}</div>` +
     groupLabel('About') + `<div class="list">
@@ -1662,9 +1764,10 @@ PAGES.rates = () => {
     footNote('When you add an expense in another currency, it\u2019s converted to the period\u2019s currency with the latest rate. You can change the rate for any single expense. Sources: currency-api (fawazahmed0) and ExchangeRate-API.');
 };
 PAGES.help = () => navBar('') + bigTitle('Help') + `<div class="faq">
-  <details open><summary>Where is my data?</summary><p>On this iPhone, inside the My Spending app on your Home Screen. If you turn on GitHub backup, a copy is also saved in your own private GitHub repository after every change.</p></details>
-  <details><summary>Important: removing the app</summary><p>If you remove My Spending from the Home Screen, its data on this iPhone is deleted too. Make a backup first (Settings \u203a Backup and restore), or keep GitHub backup on.</p></details>
-  <details><summary>How do I restore my data?</summary><p>Settings \u203a Backup and restore \u203a Restore from a file, or Restore from GitHub.</p></details>
+  <details open><summary>Where is my data?</summary><p>On this ${deviceName()}, inside the My Spending app on your Home Screen. If you connect GitHub, it\u2019s also saved in your own private GitHub repository after every change.</p></details>
+  <details><summary>More than one iPhone or iPad</summary><p>Connect GitHub on each one (Settings \u203a GitHub sync) with the same repository and the same token. They then show the same expenses: a change is sent about 2 seconds after you make it, and the others get it when the app opens, and every 15 seconds while it\u2019s open.</p></details>
+  <details><summary>Important: removing the app</summary><p>If you remove My Spending from the Home Screen, its data on that device is deleted too. Your GitHub copy, your other device and your backup files stay safe. To get everything back: add the app again, tap \u201cRestore from GitHub\u201d and paste your token.</p></details>
+  <details><summary>How do I restore my data?</summary><p>Settings \u203a Backup and sync \u203a Restore from a file, or connect GitHub and get your expenses from there.</p></details>
   <details><summary>Other currencies</summary><p>Tap the currency next to the amount when you add an expense. It\u2019s converted to your period\u2019s currency with the latest online rate, and you can type your own rate.</p></details>
   <details><summary>Periods</summary><p>A period runs until you end it (for example a month, or a trip). End it from Home \u203a Details: it\u2019s named by its dates unless you type a name. Past periods are in the Periods tab, where you can compare two of them, or open one and tap \u201cMake this the current period\u201d to add expenses to it again (the current one is saved).</p></details>
   <details><summary>Updates</summary><p>When a new version is published, the app shows \u201cMy Spending was updated\u201d with a Reload button.</p></details></div>`;
@@ -1713,13 +1816,13 @@ function confirmRestore(data, source) {
   if (!data.periods.length) { infoSheet('This backup is empty', 'It doesn\u2019t contain any periods or expenses.'); return; }
   const first = data.periods[0].start, curN = countItems(S);
   const c = data.periods.find(p => p.end == null) || data.periods[data.periods.length - 1];
-  openSheet(`${head(source === 'gh' ? 'Restore from GitHub?' : 'Restore this backup?')}
+  openSheet(`${head(source === 'gh' ? `Replace this ${deviceName()}\u2019s data with GitHub\u2019s?` : 'Restore this backup?')}
     <div class="stats in-sheet"><div><span class="k">Expenses</span><span class="v">${n.toLocaleString('en-US')}</span></div>
       <div><span class="k">Periods</span><span class="v">${data.periods.length}</span></div>
       <div><span class="k">Since</span><span class="v">${fMDY(first)}</span></div>
       <div><span class="k">Currency</span><span class="v">${esc(c.currency)}</span></div></div>
-    ${curN ? `<p class="warn">This replaces the ${plural(curN, 'expense')} now in the app. You can undo right after.</p>` : ''}
-    <div class="sh-acts"><button class="btn${curN ? ' red' : ''}" data-act="restoreOk">${curN ? 'Replace my data' : 'Restore'}</button><button class="btn plain" data-act="close">Cancel</button></div>`, { kind: 'restore', data });
+    ${curN ? `<p class="warn">This replaces the ${plural(curN, 'expense')} now in the app${ghConnected() && source !== 'gh' ? ', on every device synced with GitHub' : ''}. You can undo right after.</p>` : ''}
+    <div class="sh-acts"><button class="btn${curN ? ' red' : ''}" data-act="restoreOk">${curN ? 'Replace my data' : 'Restore'}</button><button class="btn plain" data-act="close">Cancel</button></div>`, { kind: 'restore', data, source });
 }
 async function readRestore(file) {
   let text;
@@ -1729,14 +1832,17 @@ async function readRestore(file) {
   catch (e) { infoSheet('That\u2019s not a My Spending backup', 'Pick the .json file you saved with \u201cSave backup file\u201d. Its name starts with \u201cMy Spending backup\u201d. To bring in entries from another app, use Settings \u203a Import.'); return; }
   confirmRestore(data, 'file');
 }
-function restoreData(data) {
+// fromGitHub: the data is GitHub's copy, so nothing is marked as changed or deleted on this device
+function restoreData(data, fromGitHub = false) {
   const hadData = countItems(S) > 0, before = snapshot();
   const keepGh = S.settings.gh;
   closeAll();
   S = data;
-  // the GitHub connection belongs to this iPhone, not to the backup
+  // the GitHub connection belongs to this device, not to the backup
   if (ghToken()) S.settings.gh = Object.assign({}, S.settings.gh, { owner: keepGh.owner, repo: keepGh.repo, path: keepGh.path, auto: keepGh.auto, lastAt: keepGh.lastAt, lastError: '' });
-  persist(); askPersistent();
+  if (fromGitHub) { shadow = signatures(S); write(); }
+  else persist();
+  askPersistent();
   ui.tab = 'home'; ui.stack = [];
   render(); window.scrollTo(0, 0);
   if (hadData) withUndo('Backup restored', before); else toast('Backup restored');
@@ -1760,36 +1866,39 @@ function csvExport(periods, name) {
 }
 
 PAGES.backup = () => {
-  const st = S.settings, g = st.gh, con = ghConnected();
-  let h = navBar('') + bigTitle('Backup');
+  const st = S.settings, g = st.gh, con = ghConnected(), dev = deviceName();
+  let h = navBar('') + bigTitle('Backup and sync');
   h += `<div class="two-c"><span class="ics"><span style="background:linear-gradient(180deg,#5B7BEA,#2C44B0)">${ic('phone', 22, 2)}</span>
     <span style="background:linear-gradient(180deg,#4A515C,#24292F)${con ? '' : ';opacity:.35'}">${ic('github', 22, 2)}</span></span>
-    <span><b>${con ? 'Saved in 2 places' : 'Saved on this iPhone only'}</b><small>${con ? 'On this iPhone and in your private GitHub. If one is lost, restore from the other.' : 'Connect GitHub to keep a private copy online automatically, or save backup files.'}</small></span></div>`;
+    <span><b>${con ? 'Synced with your private GitHub' : `Saved on this ${dev} only`}</b><small>${con ? `Every device connected with the same token shows the same expenses. Every change is saved there too.` : 'Connect GitHub to keep a private copy online and to use the same expenses on your other iPhones and iPads.'}</small></span></div>`;
   if (con) {
     const err = g.lastError;
     h += groupLabel('GitHub \u00b7 private') + `<div class="list">
       <div class="row set"><span class="row-b"><span class="row-t">Status</span></span>${err ? `<span class="row-v red">Needs attention</span>` : `<span class="okc">${ic('ccheck', 18, 2.2)}Connected</span>`}</div>
       <div class="row set"><span class="row-b"><span class="row-t">Repository</span></span><span class="row-v">${ic('lock', 13, 2.4)}${esc(g.repo)}</span></div>
-      <div class="row set"><span class="row-b"><span class="row-t">Last saved</span></span><span class="row-v">${g.lastAt ? whenText(g.lastAt) : 'Not yet'}</span></div>
-      <div class="row set"><span class="row-b"><span class="row-t">Save after every change</span></span>${toggle(g.auto, 'ghAuto')}</div></div>
+      <div class="row set"><span class="row-b"><span class="row-t">Last synced</span></span><span class="row-v">${g.lastAt ? whenText(g.lastAt) : 'Not yet'}</span></div>
+      <div class="row set"><span class="row-b"><span class="row-t">Sync automatically</span><span class="row-s">When you open the app and after every change</span></span>${toggle(g.auto, 'ghAuto')}</div></div>
       ${err ? `<p class="warn">${esc(err)}</p>` : ''}
       <div class="list mt">
-      <button class="row set" data-act="ghSaveNow">${setIcon('upload', 'linear-gradient(180deg,#4A515C,#24292F)')}<span class="row-b"><span class="row-t">Save to GitHub now</span></span>${chev()}</button>
-      <button class="row set" data-act="ghRestore">${setIcon('restore', 'linear-gradient(180deg,#4A515C,#24292F)')}<span class="row-b"><span class="row-t">Restore from GitHub</span></span>${chev()}</button>
+      <button class="row set" data-act="ghSaveNow">${setIcon('refresh', 'linear-gradient(180deg,#4A515C,#24292F)')}<span class="row-b"><span class="row-t">Sync now</span></span>${chev()}</button>
+      <button class="row set" data-act="ghRestore">${setIcon('restore', 'linear-gradient(180deg,#4A515C,#24292F)')}<span class="row-b"><span class="row-t">Replace this ${dev}\u2019s data with GitHub\u2019s</span></span>${chev()}</button>
       <button class="row set" data-act="ghDisconnect"><span class="row-b"><span class="row-t red">Disconnect GitHub</span></span></button></div>`;
   } else {
     h += groupLabel('GitHub \u00b7 private') + `<div class="list"><button class="row set" data-act="github">${setIcon('github', 'linear-gradient(180deg,#4A515C,#24292F)')}<span class="row-b"><span class="row-t">Connect GitHub</span><span class="row-s">One-time setup, about 3 minutes</span></span>${chev()}</button></div>`;
   }
-  h += groupLabel('On this iPhone') + `<div class="list">
+  h += groupLabel(`On this ${dev}`) + `<div class="list">
     <button class="row set" data-act="backup">${setIcon('download', '#007AFF')}<span class="row-b"><span class="row-t">Save backup file</span><span class="row-s">${st.lastBackupAt ? `Last: ${dateShort(st.lastBackupAt)}` : 'To Files, iCloud Drive or Google Drive'}</span></span>${chev()}</button>
     <button class="row set" data-act="restore">${setIcon('restore', '#007AFF')}<span class="row-b"><span class="row-t">Restore from a file</span></span>${chev()}</button></div>`;
-  h += footNote('If you remove My Spending from your Home Screen, its data on this iPhone is deleted too. Your GitHub copy and backup files stay safe.');
+  h += footNote(`If you remove My Spending from your Home Screen, its data on this ${dev} is deleted too. Your GitHub copy and backup files stay safe.`);
   return h;
 };
 
-/* ---------------- GitHub backup ---------------- */
+/* ---------------- GitHub sync ----------------
+ * One file in the user's private repository holds everything. Each device reads it, merges it with what it has
+ * (newest change wins for each expense, period and category; deletions are remembered), and writes the result back.
+ * The token stays on the device and is never put in the file. */
 const GH_API = 'https://api.github.com';
-let ghTimer = null, ghBusy = false, ghDirty = false;
+let ghTimer = null, ghRun = null, ghDirty = false, ghAgain = false;
 function ghToken() { try { return localStorage.getItem(TOKKEY) || ''; } catch (e) { return ''; } }
 function ghConnected() { return !!(S && ghToken() && S.settings.gh.owner && S.settings.gh.repo); }
 function b64utf8(str) {
@@ -1798,81 +1907,226 @@ function b64utf8(str) {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
+function utf8b64(b64) {
+  const bin = atob(String(b64).replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
 async function ghFetch(path, opts = {}) {
   const headers = { Accept: opts.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', Authorization: 'Bearer ' + (opts.token || ghToken()), 'X-GitHub-Api-Version': '2022-11-28' };
   if (opts.body) headers['Content-Type'] = 'application/json';
+  if (opts.etag) headers['If-None-Match'] = opts.etag;
   return fetch(GH_API + path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: 'no-store' });
 }
 function ghErrText(status) {
-  if (status === 401) return 'GitHub didn\u2019t accept the token. It may have expired. Disconnect and connect again with a new token.';
+  if (status === 401) return 'GitHub didn\u2019t accept the token. It may have expired or been deleted. Disconnect and connect again with a new token.';
   if (status === 403) return 'The token can\u2019t write to this repository. Give it Contents: Read and write for this repository.';
   if (status === 404) return 'Repository not found. Check the name, and that the token has access to it.';
   if (status === 409 || status === 422) return 'GitHub refused the save. It will try again.';
   if (status === 0) return 'Couldn\u2019t reach GitHub. It will try again when you\u2019re online.';
   return `GitHub error ${status}. It will try again.`;
 }
+const ghErr = (status, msg) => Object.assign(new Error(msg || ghErrText(status)), { status });
 const ghFilePath = g => `/repos/${encodeURIComponent(g.owner)}/${encodeURIComponent(g.repo)}/contents/${g.path.split('/').map(encodeURIComponent).join('/')}`;
-async function ghSave() {
-  const g = S.settings.gh, path = ghFilePath(g);
-  let r0;
-  try { r0 = await ghFetch(path); } catch (e) { throw Object.assign(new Error(ghErrText(0)), { status: 0 }); }
-  let sha;
-  if (r0.status === 200) sha = (await r0.json()).sha;
-  else if (r0.status !== 404) throw Object.assign(new Error(ghErrText(r0.status)), { status: r0.status });
-  const body = { message: `My Spending backup ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`, content: b64utf8(JSON.stringify(backupPayload())) };
+// read the file: { data (or null when there's no file yet), sha }
+// the last copy read from GitHub (in memory only). Next time GitHub is asked "changed since then?":
+// if not, it answers 304 with no data, which is quick and doesn't count against GitHub's hourly limit.
+let ghCache = null;
+async function ghGet(token, g = S.settings.gh, fresh = false) {
+  const path = ghFilePath(g), key = path + '|' + (token || ghToken());
+  const c = !fresh && ghCache && ghCache.key === key ? ghCache : null;
+  const notBackup = () => ghErr(-1, `The file ${g.path} in GitHub isn\u2019t a My Spending backup.`);
+  let r;
+  try { r = await ghFetch(path, { token, etag: c ? c.etag : '' }); } catch (e) { throw ghErr(0); }
+  const pi = +r.headers.get('X-Poll-Interval');
+  if (pi > 0) ghNextPoll = Date.now() + pi * 1000;
+  if (r.status === 304 && c) {
+    try { return { data: normalize(JSON.parse(c.text)), sha: c.sha }; } catch (e) { ghCache = null; return ghGet(token, g, true); }
+  }
+  if (r.status === 404) { ghCache = null; return { data: null, sha: null }; }
+  if (!r.ok) throw ghErr(r.status);
+  let j;
+  try { j = await r.json(); } catch (e) { if (c) return ghGet(token, g, true); throw notBackup(); }
+  let text;
+  if (j.content && j.encoding === 'base64') text = utf8b64(j.content);
+  else {                                     // files over 1 MB come without content: ask for the raw file
+    let r2;
+    try { r2 = await ghFetch(path, { raw: true, token }); } catch (e) { throw ghErr(0); }
+    if (!r2.ok) throw ghErr(r2.status);
+    text = await r2.text();
+  }
+  let data;
+  try { data = normalize(JSON.parse(text)); }
+  catch (e) { if (c) return ghGet(token, g, true); throw notBackup(); }
+  const etag = r.headers.get('ETag');
+  ghCache = etag ? { key, etag, sha: j.sha || null, text } : null;
+  return { data, sha: j.sha || null };
+}
+async function ghPut(data, sha, token) {
+  const g = S.settings.gh;
+  const body = { message: `My Spending ${deviceName()} ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`, content: b64utf8(JSON.stringify({ app: 'My Spending', format: 3, version: VERSION, exportedAt: new Date().toISOString(), data })) };
   if (sha) body.sha = sha;
   let r;
-  try { r = await ghFetch(path, { method: 'PUT', body }); } catch (e) { throw Object.assign(new Error(ghErrText(0)), { status: 0 }); }
-  if (!r.ok) throw Object.assign(new Error(ghErrText(r.status)), { status: r.status });
-  g.lastAt = Date.now(); g.lastError = '';
-  write();
+  ghCache = null;                            // GitHub's copy is changing: read it in full next time
+  try { r = await ghFetch(ghFilePath(g), { method: 'PUT', body, token }); } catch (e) { throw ghErr(0); }
+  if (!r.ok) throw ghErr(r.status);
 }
-function ghSchedule(ms = 4000) {
+
+/* merge two copies of the data: everything from both, the newest version of each thing, minus what was deleted */
+const SYNC_PERIOD_KEYS = ['name', 'start', 'end', 'currency', 'gaps', 'imp', 'u'];
+function mergeStates(L, R) {
+  const now = Date.now();
+  const M = JSON.parse(JSON.stringify(L));            // this device's own settings stay as they are
+  const del = { i: {}, p: {}, c: {} };
+  for (const t of ['i', 'p', 'c']) for (const st of [L, R]) {
+    const src = (st.sync && st.sync.del && st.sync.del[t]) || {};
+    for (const id of Object.keys(src)) del[t][id] = Math.max(del[t][id] || 0, src[id]);
+  }
+  const gone = (t, id, u) => del[t][id] != null && del[t][id] >= (u || 0);
+  const newer = (a, b) => (b.u || 0) > (a.u || 0);
+  // categories (and their order: the device that changed the order last wins)
+  const cats = new Map();
+  for (const c of L.categories) cats.set(c.id, c);
+  for (const c of R.categories) { const l = cats.get(c.id); if (!l || newer(l, c)) cats.set(c.id, c); }
+  const lo = (L.sync && L.sync.orderU) || 0, ro = (R.sync && R.sync.orderU) || 0;
+  const order = (ro > lo ? R : L).categories.map(c => c.id);
+  const pos = id => { const i = order.indexOf(id); return id === 'other' ? 1e9 : i < 0 ? 1e8 : i; };
+  M.categories = Array.from(cats.values()).filter(c => c.id === 'other' || !gone('c', c.id, c.u)).map(c => JSON.parse(JSON.stringify(c)));
+  M.categories.sort((a, b) => pos(a.id) - pos(b.id));
+  const catIds = new Set(M.categories.map(c => c.id));
+  // periods
+  const per = new Map();
+  const head = p => { const o = { id: p.id, items: [] }; for (const k of SYNC_PERIOD_KEYS) if (p[k] !== undefined) o[k] = JSON.parse(JSON.stringify(p[k])); return o; };
+  for (const p of L.periods) per.set(p.id, head(p));
+  for (const p of R.periods) { const l = per.get(p.id); if (!l || newer(l, p)) per.set(p.id, Object.assign(head(p), { currency: p.currency })); }
+  // expenses: newest version of each, in the period that version is in
+  const items = new Map();
+  for (const st of [L, R]) for (const p of st.periods) for (const it of p.items) {
+    const cur = items.get(it.id);
+    if (!cur || newer(cur.it, it)) items.set(it.id, { it, pid: p.id });
+  }
+  const periods = Array.from(per.values()).filter(p => !gone('p', p.id, p.u));
+  const pmap = new Map(periods.map(p => [p.id, p]));
+  for (const { it, pid } of items.values()) {
+    if (gone('i', it.id, it.u)) continue;
+    const p = pmap.get(pid);
+    if (!p) continue;
+    const c = JSON.parse(JSON.stringify(it));
+    if (!catIds.has(c.cat)) c.cat = 'other';        // its category was deleted on the other device
+    p.items.push(c);
+  }
+  periods.sort((a, b) => a.start - b.start);
+  // only one period can be the current one
+  const open = periods.filter(p => p.end == null);
+  if (open.length > 1) {
+    const full = open.filter(p => p.items.length);
+    const keep = (full.length ? full : open).slice().sort((a, b) => (full.length ? b.start - a.start : 0) || (b.u || 0) - (a.u || 0) || b.start - a.start)[0];
+    for (const p of open) {
+      if (p === keep) continue;
+      if (!p.items.length) { periods.splice(periods.indexOf(p), 1); del.p[p.id] = now; }
+      else { p.end = Math.max(p.start, ...p.items.map(i => i.ts)); p.u = now; }
+    }
+  }
+  M.periods = periods;
+  // settings shared by all devices (card color, main currency, favorites, your exchange rates)
+  const ls = (L.sync && L.sync.setU) || 0, rs = (R.sync && R.sync.setU) || 0;
+  if (rs > ls) for (const k of SHARED_SETTINGS) M.settings[k] = JSON.parse(JSON.stringify(R.settings[k]));
+  M.sync = { del, orderU: Math.max(lo, ro), setU: Math.max(ls, rs) };
+  return normalize(M);
+}
+// the parts that are synced, written the same way whatever order they came in
+function syncSig(st) {
+  const items = [];
+  const per = st.periods.map(p => { for (const it of p.items) items.push([it.id, p.id, it.u || 0, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0]); return [p.id, p.u || 0, p.name, p.start, p.end, p.currency, p.gaps || null]; }).sort();
+  items.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const del = {};
+  for (const t of ['i', 'p', 'c']) del[t] = Object.keys((st.sync && st.sync.del[t]) || {}).sort().map(k => [k, st.sync.del[t][k]]);
+  return JSON.stringify([per, items, st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
+}
+// put merged data in place (not a local edit: nothing gets new change times)
+function applyMerged(M) {
+  const keep = S.settings;
+  for (const k of SHARED_SETTINGS) keep[k] = M.settings[k];
+  M.settings = keep;
+  S = M;
+  shadow = signatures(S);
+  write();
+  hideToast();                 // an Undo from before the sync would undo the other device's changes too
+  refresh();
+}
+// returns true when this device and GitHub have the same data afterwards
+function ghSync() {
+  if (!ghConnected()) return Promise.resolve(false);
+  if (ghRun) { ghAgain = true; return ghRun; }
+  if (navigator.onLine === false) { ghDirty = true; return Promise.resolve(false); }
+  ghDirty = false;
+  ghRun = (async () => {
+    const hadError = !!S.settings.gh.lastError;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        const { data: remote, sha } = await ghGet(undefined, undefined, attempt > 0);
+        const merged = remote ? mergeStates(S, remote) : S;
+        const sig = syncSig(merged);
+        if (remote && sig !== syncSig(S)) applyMerged(merged);
+        if (!remote || sig !== syncSig(remote)) {
+          try { await ghPut(S, sha); }
+          catch (e) { if ((e.status === 409 || e.status === 422) && attempt < 3) continue; throw e; }
+        }
+        break;
+      }
+      S.settings.gh.lastAt = Date.now(); S.settings.gh.lastError = '';
+      write();
+      if (hadError || (topPage() && topPage().page === 'backup')) refresh();
+      return true;
+    } catch (e) {
+      ghDirty = true;
+      // being offline is normal: try again later without alarming anyone
+      if (e.status !== 0) { S.settings.gh.lastError = e.message || String(e); write(); refresh(); }
+      return false;
+    }
+  })().finally(() => {
+    ghRun = null;
+    if (ghAgain) { ghAgain = false; ghSchedule(1200); }
+  });
+  return ghRun;
+}
+// after a change: send it 2 seconds later (several quick changes go together)
+function ghSchedule(ms = 2000) {
   if (!S || !ghConnected() || !S.settings.gh.auto) return;
   ghDirty = true;
   clearTimeout(ghTimer);
-  ghTimer = setTimeout(ghFlush, ms);
+  ghTimer = setTimeout(ghSync, ms);
 }
 async function ghFlush() {
   clearTimeout(ghTimer);
   if (!ghDirty || !ghConnected() || !S.settings.gh.auto) return;
-  if (ghBusy) { ghTimer = setTimeout(ghFlush, 1500); return; }   // a save is running: save again right after it
-  if (navigator.onLine === false) return;
-  ghBusy = true; ghDirty = false;
-  const hadError = !!S.settings.gh.lastError;
-  try { await ghSave(); if (hadError) refresh(); }
-  catch (e) {
-    ghDirty = true;
-    const msg = e.message || String(e);
-    // being offline is normal: just try again later without alarming the user
-    if (e.status !== 0) { S.settings.gh.lastError = msg; write(); refresh(); }
-  } finally { ghBusy = false; }
+  return ghSync();
 }
-async function ghLoad(token, owner, repo, path) {
-  const g = { owner, repo, path };
-  let r;
-  try { r = await ghFetch(ghFilePath(g), { raw: true, token }); } catch (e) { throw Object.assign(new Error(ghErrText(0)), { status: 0 }); }
-  if (r.status === 404) return null;
-  if (!r.ok) throw Object.assign(new Error(ghErrText(r.status)), { status: r.status });
-  const text = await r.text();
-  try { return normalize(JSON.parse(text)); }
-  catch (e) { throw Object.assign(new Error(`The file ${path} in GitHub isn\u2019t a My Spending backup.`), { status: -1 }); }
+// get the other devices' changes: when the app opens or comes back, and every 15 seconds while it's open
+const GH_POLL = 15000;
+let ghNextPoll = 0;
+function ghPull() {
+  if (S && ghConnected() && S.settings.gh.auto && !document.hidden) ghSync();
 }
+setInterval(() => { if (Date.now() >= ghNextPoll) ghPull(); }, GH_POLL);
+
 PAGES.github = () => {
   const g = S.settings.gh;
   const steps = `<div class="steps">
     <div class="stp"><span class="n">1</span><div class="tx"><b>Create a private repository</b> on GitHub named <span class="nowrap">${esc(g.repo)}</span>. Choose <b>Private</b>.
-      <small>Only you can see it.</small><a class="lk" href="https://github.com/new" target="_blank" rel="noopener">Open GitHub ${ic('ext', 14, 2.2)}</a></div></div>
+      <small>Only you can see it. Already made one on your other device? Skip this step.</small><a class="lk" href="https://github.com/new" target="_blank" rel="noopener">Open GitHub ${ic('ext', 14, 2.2)}</a></div></div>
     <div class="stp"><span class="n">2</span><div class="tx"><b>Create a token</b> for that repository only.
-      <small>Repository access: Only select repositories \u203a ${esc(g.repo)}. Permissions: Contents \u203a Read and write. Expiration: No expiration (or the longest you like).</small>
+      <small>Repository access: Only select repositories \u203a ${esc(g.repo)}. Permissions: Contents \u203a Read and write. Expiration: No expiration (or the longest you like). Using the same token on all your devices is fine.</small>
       <a class="lk" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Open token page ${ic('ext', 14, 2.2)}</a></div></div>
     <div class="stp"><span class="n">3</span><div class="tx"><b>Paste the token here</b>
       <input id="ghTok" class="field mono" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_\u2026">
       <span class="mini-l">Repository name</span><input id="ghRepo" class="field mono" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(g.repo)}"></div></div></div>`;
-  return navBar('') + bigTitle('Connect GitHub') + `<p class="sub-t">One-time setup. It takes about 3 minutes.</p>` + steps +
+  return navBar('') + bigTitle('Connect GitHub') + `<p class="sub-t">One-time setup on each device. It takes about 3 minutes.</p>` + steps +
     `<button class="btn mt" data-act="ghConnect">${ic('github', 18, 2)}Connect</button>` +
-    `<p class="fn center">${ic('lock', 13, 2.4)} The token is saved only on this iPhone. It\u2019s never included in backups or exports.</p>`;
+    `<p class="fn center">${ic('lock', 13, 2.4)} The token is saved only on this ${deviceName()}. It\u2019s never included in backups or exports.</p>`;
 };
+let ghPending = null;
 async function ghConnect() {
   const tok = ($('#ghTok').value || '').trim(), repo = ($('#ghRepo').value || '').trim();
   if (!tok) { toast('Paste the token first'); return; }
@@ -1889,63 +2143,72 @@ async function ghConnect() {
     if (!r.ok) return fail('Couldn\u2019t connect', ghErrText(r.status));
     const info = await r.json();
     if (!info.private) return fail('This repository is public', 'Anyone could see your expenses. On GitHub, open the repository \u203a Settings \u203a Change visibility \u203a Private, then connect again.');
-    // never overwrite a backup that is already there without asking
+    // what's already on GitHub decides what to ask
     let existing = null;
-    try { existing = await ghLoad(tok, owner, repo, S.settings.gh.path); }
+    try { existing = (await ghGet(tok, { owner, repo, path: S.settings.gh.path })).data; }
     catch (e) { return fail('Couldn\u2019t check the repository', esc(e.message)); }
+    const dev = deviceName();
     if (existing && countItems(existing) > 0) {
       ghPending = { tok, owner, repo, data: existing };
       const n = countItems(existing), mine = countItems(S);
-      if (entry.alive) entry.el.innerHTML = `${head('GitHub already has a backup', `It has ${plural(n, 'expense')} in ${plural(existing.periods.length, 'period')}${existing.settings.changedAt ? `, last changed ${fMDY(existing.settings.changedAt)}` : ''}.`)}
-        <div class="sh-acts"><button class="btn" data-act="ghUseRemote">Restore it on this iPhone</button>
-        <button class="btn plain${mine ? ' red' : ''}" data-act="ghUseLocal">${mine ? `Replace it with this iPhone\u2019s ${plural(mine, 'expense')}` : 'Start fresh and replace it'}</button>
-        <button class="btn plain" data-act="close">Cancel</button></div>
-        <p class="fn center">${mine ? `Restoring replaces the ${plural(mine, 'expense')} on this iPhone. ` : ''}GitHub keeps every older version in the repository\u2019s history.</p>`;
+      if (entry.alive) entry.el.innerHTML = mine
+        ? `${head('GitHub already has expenses', `${plural(n, 'expense')} in ${plural(existing.periods.length, 'period')}. This ${dev} has ${plural(mine, 'expense')}.`)}
+          <div class="sh-acts"><button class="btn" data-act="ghUseRemote" data-mode="merge">Combine both</button>
+          <button class="btn plain" data-act="ghUseRemote" data-mode="replace">Use only GitHub\u2019s</button>
+          <button class="btn plain" data-act="close">Cancel</button></div>
+          <p class="fn center">\u201cCombine both\u201d keeps every expense from GitHub and from this ${dev}. \u201cUse only GitHub\u2019s\u201d replaces what\u2019s on this ${dev}.</p>`
+        : `${head('Your expenses are on GitHub', `${plural(n, 'expense')} in ${plural(existing.periods.length, 'period')}${existing.settings.changedAt ? `, last changed ${fMDY(existing.settings.changedAt)}` : ''}.`)}
+          <div class="sh-acts"><button class="btn" data-act="ghUseRemote" data-mode="replace">Get them on this ${dev}</button>
+          <button class="btn plain" data-act="close">Cancel</button></div>`;
       return;
     }
-    if (!ghCommit(tok, owner, repo)) return fail('Couldn\u2019t save the token', 'Storage on this iPhone is blocked or full.');
-    if (entry.alive) entry.el.innerHTML = `${head('Saving your first backup\u2026')}<div class="spinner"></div>`;
-    try { await ghSave(); }
-    catch (e) {
-      S.settings.gh.lastError = e.message; write();
-      return fail('Connected, but the first save failed', esc(e.message));
-    }
+    if (!ghCommit(tok, owner, repo)) return fail('Couldn\u2019t save the token', `Storage on this ${dev} is blocked or full.`);
+    if (entry.alive) entry.el.innerHTML = `${head('Saving to GitHub\u2026')}<div class="spinner"></div>`;
+    await ghSync();
+    if (S.settings.gh.lastError) return fail('Connected, but the first save failed', esc(S.settings.gh.lastError));
     closeSheet(entry);
     if (topPage() && topPage().page === 'github') back(); else refresh();
-    toast('GitHub backup is on. Your data is saved in 2 places.');
+    toast('GitHub sync is on. Your expenses are saved in 2 places.');
   } catch (e) {
     fail('Couldn\u2019t reach GitHub', 'Check your internet connection and try again.');
   }
 }
-let ghPending = null;
 function ghCommit(tok, owner, repo) {
   try { localStorage.setItem(TOKKEY, tok); } catch (e) { return false; }
   S.settings.gh.owner = owner; S.settings.gh.repo = repo; S.settings.gh.lastError = '';
   write();
   return true;
 }
-async function ghChoose(useRemote) {
+// mode 'replace': take GitHub's data; 'merge': combine both and sync
+async function ghChoose(mode) {
   const pend = ghPending;
   ghPending = null;
   if (!pend) { closeAll(); return; }
-  if (!ghCommit(pend.tok, pend.owner, pend.repo)) { closeAll(); infoSheet('Couldn\u2019t save the token', 'Storage on this iPhone is blocked or full.'); return; }
+  if (!ghCommit(pend.tok, pend.owner, pend.repo)) { closeAll(); infoSheet('Couldn\u2019t save the token', `Storage on this ${deviceName()} is blocked or full.`); return; }
   if (topPage() && topPage().page === 'github') ui.stack.pop();
-  if (useRemote) { restoreData(pend.data); return; }
+  if (mode === 'replace') {
+    restoreData(pend.data, true);
+    S.settings.gh.lastAt = Date.now(); write();
+    toast('Done. This device now shows your GitHub expenses.');
+    return;
+  }
   const entry = topSheet();
-  if (entry) entry.el.innerHTML = `${head('Saving to GitHub\u2026')}<div class="spinner"></div>`;
-  try { await ghSave(); closeAll(); render(); toast('GitHub backup is on. Your data is saved in 2 places.'); }
-  catch (e) { S.settings.gh.lastError = e.message; write(); closeAll(); render(); infoSheet('Connected, but the save failed', esc(e.message)); }
+  if (entry) entry.el.innerHTML = `${head('Combining\u2026')}<div class="spinner"></div>`;
+  ghDirty = true;
+  await ghSync();
+  closeAll(); ui.tab = 'home'; ui.stack = []; render();
+  if (S.settings.gh.lastError) infoSheet('Connected, but syncing failed', esc(S.settings.gh.lastError));
+  else toast('Combined. Your devices now show the same expenses.');
 }
 async function ghRestore() {
-  const g = S.settings.gh;
-  const entry = openSheet(`${head('Getting your GitHub backup\u2026')}<div class="spinner"></div>`, { kind: 'gh' });
+  const entry = openSheet(`${head('Getting your expenses from GitHub\u2026')}<div class="spinner"></div>`, { kind: 'gh' });
   try {
-    const data = await ghLoad(ghToken(), g.owner, g.repo, g.path);
+    const data = (await ghGet()).data;
     closeSheet(entry);
-    if (!data) { infoSheet('No backup on GitHub yet', 'Tap \u201cSave to GitHub now\u201d first.'); return; }
+    if (!data) { infoSheet('Nothing on GitHub yet', 'Tap \u201cSync now\u201d first.'); return; }
     confirmRestore(data, 'gh');
   } catch (e) {
-    if (entry.alive) entry.el.innerHTML = `${head('Couldn\u2019t get the backup', esc(e.status ? e.message : 'Check your internet connection and try again.'))}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
+    if (entry.alive) entry.el.innerHTML = `${head('Couldn\u2019t get your expenses', esc(e.status ? e.message : 'Check your internet connection and try again.'))}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
   }
 }
 
@@ -2729,7 +2992,7 @@ function exportPdf(makeData, fileName) {
       entry.el.innerHTML = `${head('Your report is ready')}
         <div class="filec in-sheet"><span class="fi pdf">PDF</span><span><b>${esc(fileName)}</b><span>${plural(res.pages, 'page')} \u00b7 ${Math.max(1, Math.round(res.blob.size / 1024))} KB</span></span></div>
         <div class="sh-acts"><button class="btn" data-act="pdfShare">${ic('share', 18, 2)}Save or share PDF</button><button class="btn plain" data-act="close">Done</button></div>
-        <p class="fn center">Choose \u201cSave to Files\u201d to keep it on your iPhone or in iCloud Drive, or send it to any app.</p>`;
+        <p class="fn center">Choose \u201cSave to Files\u201d to keep it on your ${deviceName()} or in iCloud Drive, or send it to any app.</p>`;
     })
     .catch(e => {
       if (window.console) console.error(e);
@@ -2758,7 +3021,7 @@ function viewOnboarding() {
 }
 function viewInstall() {
   return `<div class="ob inst">${appIcon(96)}<h1>Add My Spending to your Home Screen</h1>
-    <p class="ob-t">It opens full screen like a real app, works offline, and keeps your data on this iPhone.</p>
+    <p class="ob-t">It opens full screen like a real app, works offline, and keeps your data on this ${deviceName()}.</p>
     <div class="steps">
       <div class="stp"><span class="n">1</span><div class="tx">In Safari, tap <b>Share</b> ${ic('share', 16, 2.2, 'inl')}<small>On iOS 26, tap <b>\u2022\u2022\u2022</b> first, then Share.</small></div></div>
       <div class="stp"><span class="n">2</span><div class="tx">Scroll down and tap <b>Add to Home Screen</b>.</div></div>
@@ -2822,12 +3085,13 @@ function eraseAll() {
   const n = countItems(S);
   confirmSheet({
     title: 'Erase all data?', danger: true, ok: 'Erase everything',
-    text: `This deletes ${plural(n, 'expense')} and ${plural(S.periods.length, 'period')} from this iPhone.${ghConnected() ? ' GitHub is disconnected first, so your GitHub backup stays as it is.' : ''} Backup files you saved are not touched.`,
+    text: `This deletes ${plural(n, 'expense')} and ${plural(S.periods.length, 'period')} from this ${deviceName()}.${ghConnected() ? ' GitHub is disconnected first, so your GitHub copy and your other devices stay as they are.' : ''} Backup files you saved are not touched.`,
     onOk: () => {
       const before = snapshot(), tok = ghToken();
       clearTimeout(ghTimer); ghDirty = false;
       try { localStorage.removeItem(TOKKEY); } catch (e) { /* ignore */ }
       S = blank();
+      shadow = signatures(S);
       write();
       ui.tab = 'home'; ui.stack = [];
       render(); window.scrollTo(0, 0);
@@ -2835,6 +3099,7 @@ function eraseAll() {
         action: () => {
           if (tok) { try { localStorage.setItem(TOKKEY, tok); } catch (e) { /* ignore */ } }
           S = normalize(JSON.parse(before));
+          shadow = signatures(S);
           write(); closeAll(); render(); toast('Undone');
         }, ms: 9000
       });
@@ -2849,7 +3114,11 @@ const A = {
   close() { closeSheet(); },
   tab(el) {
     const t = el.dataset.tab;
-    if (t === ui.tab && !ui.stack.length) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (t === ui.tab && !ui.stack.length) {
+      if (inSplit) $$('.split-l,.split-r').forEach(x => x.scrollTo({ top: 0, behavior: 'smooth' }));
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setTab(t);
   },
   add() {
@@ -2865,7 +3134,11 @@ const A = {
   openPeriod(el) {
     const p = elPeriod(el);
     go('period', { id: p.id });
-    if (el.dataset.to === 'exp') { const t = $('#exp'); if (t) window.scrollTo(0, t.getBoundingClientRect().top + window.scrollY - 60); }
+    if (el.dataset.to === 'exp') {
+      const t = $('#exp'), r = inSplit && rightPane();
+      if (t && r) r.scrollTop = t.getBoundingClientRect().top - r.getBoundingClientRect().top + r.scrollTop - 60;
+      else if (t) window.scrollTo(0, t.getBoundingClientRect().top + window.scrollY - 60);
+    }
   },
   toggleCats() { S.settings.hideCats = !S.settings.hideCats; write(); refresh(); },
   allCats(el) { go('cats', { pid: el.dataset.pid }); },
@@ -3131,32 +3404,25 @@ const A = {
   restoreOk() { const e = topSheet(); if (e && e.data) restoreData(e.data); },
   github() { go('github'); },
   ghConnect() { ghConnect(); },
-  ghUseRemote() { ghChoose(true); },
-  ghUseLocal() { ghChoose(false); },
+  ghUseRemote(el) { ghChoose(el.dataset.mode || 'replace'); },
   ghAuto() {
     const g = S.settings.gh;
     g.auto = !g.auto;
     write(); refresh();
-    if (g.auto) { ghDirty = true; ghSchedule(500); }
+    if (g.auto) ghSync();
   },
   async ghSaveNow() {
-    const entry = openSheet(`${head('Saving to GitHub\u2026')}<div class="spinner"></div>`, { kind: 'gh' });
-    try {
-      await ghSave();
-      ghDirty = false;
-      closeSheet(entry); refresh(); toast('Saved to GitHub');
-    } catch (e) {
-      if (e.status !== 0) { S.settings.gh.lastError = e.message; write(); }
-      if (entry.alive) entry.el.innerHTML = `${head('Couldn\u2019t save', esc(e.message))}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
-      refresh();
-    }
+    const entry = openSheet(`${head('Syncing with GitHub\u2026')}<div class="spinner"></div>`, { kind: 'gh' });
+    const ok = await ghSync();
+    if (ok) { closeSheet(entry); refresh(); toast('Synced with GitHub'); return; }
+    if (entry.alive) entry.el.innerHTML = `${head('Couldn\u2019t sync', esc(S.settings.gh.lastError || 'Check your internet connection and try again.'))}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
   },
   ghRestore() { ghRestore(); },
   ghDisconnect() {
     confirmSheet({
-      title: 'Disconnect GitHub?', text: 'The token is removed from this iPhone. Your backup stays in your GitHub repository.', ok: 'Disconnect', danger: true,
+      title: 'Disconnect GitHub?', text: `The token is removed from this ${deviceName()}, and it stops syncing. Your expenses stay in your GitHub repository and on your other devices.`, ok: 'Disconnect', danger: true,
       onOk: () => {
-        clearTimeout(ghTimer); ghDirty = false;
+        clearTimeout(ghTimer); ghDirty = false; ghCache = null;
         try { localStorage.removeItem(TOKKEY); } catch (e) { /* ignore */ }
         S.settings.gh.lastError = '';
         write(); refresh(); toast('GitHub disconnected');
@@ -3195,14 +3461,31 @@ const A = {
 };
 
 /* ---------------- events ---------------- */
+// an app, not a web page: no pinch-zoom (iOS gesture events, two-finger moves) and no double-tap zoom (CSS)
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const fn = A[el.dataset.act];
   if (!fn) return;
   e.preventDefault();
+  clickFromLeft = !!el.closest('.split-l');
   try { const r = fn(el, e); if (r && r.catch) r.catch(err => console.error(err)); }
   catch (err) { console.error(err); toast('Something went wrong. Please try again.'); }
+  finally { clickFromLeft = false; }
+});
+// turning the iPad or resizing (split screen) can change the layout: draw it again
+let lastW = window.innerWidth, resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!S || window.innerWidth === lastW) return;
+    lastW = window.innerWidth;
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return;
+    refresh();
+  }, 200);
 });
 document.addEventListener('keydown', e => {
   const t = e.target;
@@ -3259,10 +3542,11 @@ document.addEventListener('visibilitychange', () => {
   if (!S) return;
   if (document.hidden) { ghFlush(); return; }
   if (sod(Date.now()) !== shownDay && !stack.length) { shownDay = sod(Date.now()); refresh(); }
+  ghPull();
   if (S.periods.length && S.settings.rateAuto) refreshRates().catch(() => {});
   if (swReg) swReg.update().catch(() => {});
 });
-window.addEventListener('online', () => { if (S) ghFlush(); });
+window.addEventListener('online', () => { if (S) ghPull(); });
 window.addEventListener('pagehide', () => { if (S) ghFlush(); });
 
 /* ---------------- boot ---------------- */
@@ -3283,6 +3567,7 @@ function registerSW() {
 }
 function boot() {
   S = load();
+  shadow = signatures(S);
   if (!S.periods.length) ob.currency = S.settings.mainCurrency || 'EGP';
   buildTabbar();
   render();
@@ -3290,15 +3575,15 @@ function boot() {
   if (S.periods.length) {
     askPersistent();
     if (S.settings.rateAuto) refreshRates().catch(() => {});
-    if (ghConnected() && S.settings.gh.auto && S.settings.changedAt > (S.settings.gh.lastAt || 0)) { ghDirty = true; ghSchedule(3000); }
+    if (ghConnected() && S.settings.gh.auto) setTimeout(ghPull, 800);
   }
   registerSW();
 }
 // for automated tests only
 window.__ms = {
-  get state() { return S; }, set state(v) { S = normalize(v); write(); render(); },
+  get state() { return S; }, set state(v) { S = normalize(v); shadow = signatures(S); write(); render(); },
   render, refresh, version: VERSION, A, go, openAdd, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
-  get ui() { return ui; }, get importState() { return importState; }, get gh() { return { busy: ghBusy, dirty: ghDirty }; }, ghFlush, ghSave
+  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, mergeStates, persistNow() { persist(); refresh(); }
 };
 boot();
 })();
