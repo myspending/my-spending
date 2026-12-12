@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 
-const VERSION = '2.0.2';
+const VERSION = '2.0.3';
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -352,7 +352,7 @@ function normSettings(st) {
     d.gh.lastAt = num(g.lastAt) || null;
     d.gh.lastError = String(g.lastError || '').slice(0, 200);
   }
-  if (Array.isArray(st.imports)) d.imports = st.imports.filter(x => x && x.id).slice(-10).map(x => ({ id: String(x.id), at: num(x.at), file: String(x.file || '').slice(0, 120), count: num(x.count), periods: num(x.periods), cats: Array.isArray(x.cats) ? x.cats.map(String).slice(0, 300) : [] }));
+  if (Array.isArray(st.imports)) d.imports = st.imports.filter(x => x && x.id).slice(-10).map(x => ({ id: String(x.id), at: num(x.at), file: String(x.file || '').slice(0, 120), count: num(x.count), periods: num(x.periods), cats: Array.isArray(x.cats) ? x.cats.map(String).slice(0, 300) : [], startWas: num(x.startWas) || null, startPid: x.startPid ? String(x.startPid) : null }));
   return d;
 }
 function normalize(raw) {
@@ -2259,7 +2259,7 @@ function analyze(rows, fileName) {
     const top = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0];
     if (top && cnt[top] >= amountVals.slice(0, 300).length * 0.5) fileCur = top;
   }
-  return { fileName, header, body, col, order, orderSure: sure || !numericDates, numericDates, decimal, mode: 'monthly', includePositive: false, fileCur };
+  return { fileName, header, body, col, order, orderSure: sure || !numericDates, numericDates, decimal, mode: 'current', includePositive: false, fileCur };
 }
 const INCOME_RE = /^(i|in|\+|income|incomes|credit|deposit|inflow|refund|salary|\u062f\u062e\u0644|\u0627\u0644\u062f\u062e\u0644|\u0627\u064a\u0631\u0627\u062f|\u0625\u064a\u0631\u0627\u062f|\u0627\u064a\u0631\u0627\u062f\u0627\u062a|\u0625\u064a\u0631\u0627\u062f\u0627\u062a|\u0648\u0627\u0631\u062f)$/i;
 const INCOME_IN = /(^|[^a-z])(income|deposit)([^a-z]|$)|\u062f\u062e\u0644|\u0627\u064a\u0631\u0627\u062f|\u0625\u064a\u0631\u0627\u062f/i;
@@ -2327,6 +2327,11 @@ function newCatColors(n) {
 // New periods never overlap existing ones. Used by the preview and by the import, so both agree.
 function placement(rows, mode) {
   const now = Date.now();
+  if (mode === 'current') {
+    const c = cur();
+    const first = rows.length ? Math.min(...rows.map(r => sod(r.ts))) : null;
+    return { into: new Map(rows.length ? [[c.id, rows.slice()]] : []), fresh: [], moveStart: first != null && first < sod(c.start) ? first : null };
+  }
   const periods = S.periods.map(p => ({ p, a: sod(p.start), b: p.end == null ? Infinity : sod(p.end) }));
   const into = new Map(), left = [];
   for (const r of rows) {
@@ -2404,7 +2409,7 @@ PAGES.importer = () => {
     groupLabel('Works with') + `<div class="list">${ok('CSV file', 'Best and most reliable')}${ok('PDF file', 'Only if it has real text, not a scan or photo')}</div>` +
     groupLabel('How it works') + `<div class="steps"><div class="stp"><span class="n">1</span><div class="tx">Pick the file you exported from your old app</div></div>
       <div class="stp"><span class="n">2</span><div class="tx">Check the preview: entries, dates and categories</div></div>
-      <div class="stp"><span class="n">3</span><div class="tx">Import. Categories that aren\u2019t in the app yet are created with the same names as in your file. You can undo it later here.</div></div></div>` +
+      <div class="stp"><span class="n">3</span><div class="tx">Import. Entries go into your current period, so they show on Home (or by month, if you choose). Categories that aren\u2019t in the app yet are created with the same names as in your file. You can undo it later here.</div></div></div>` +
     (last ? groupLabel('Last import') + `<div class="list"><div class="row set"><span class="row-b"><span class="row-t">${esc(last.file || 'File')}</span><span class="row-s">${plural(last.count, 'entry', 'entries')} \u00b7 ${fMDY(last.at)}</span></span>
       <button class="btn sm plain red" data-act="importUndo" data-id="${esc(last.id)}">Undo import</button></div></div>` : '');
 };
@@ -2467,12 +2472,21 @@ PAGES.preview = () => {
   const colors = newCatColors(plan.newCats.length);
   if (plan.newCats.length) h += groupLabel(`New categories (${plan.newCats.length}, same names as your file)`) + `<div class="chips">${plan.newCats.map((n, i) => `<span class="chp"><i style="background:${PAL[colors[i]][1]}"></i><bdi>${esc(n)}</bdi> <small class="cnt">${plan.catCount[n.toLowerCase()]}</small></span>`).join('')}</div>`;
   if (plan.existing.length) h += footNote(`Matched to categories already in the app: ${plan.existing.map(esc).join(', ')}.`);
-  h += groupLabel('Put new entries into') + `<div class="seg">${[['monthly', 'Monthly periods'], ['single', 'One period']].map(([k, l]) => `<button data-act="importMode" data-v="${k}" aria-pressed="${a.mode === k}">${l}</button>`).join('')}</div>`;
-  const inExisting = Array.from(plan.place.into.values()).reduce((n, l) => n + l.length, 0);
-  const parts = [];
-  if (inExisting) parts.push(`${plural(inExisting, 'entry', 'entries')} go into ${plural(plan.place.into.size, 'period')} you already have`);
-  if (plan.place.fresh.length) parts.push(`${plan.place.fresh.length === 1 ? '1 new period is' : `${plan.place.fresh.length} new periods are`} created${plan.place.fresh.length > 1 ? ` (${shortRange(plan.place.fresh[0].start, plan.place.fresh[plan.place.fresh.length - 1].end)})` : ''}`);
-  if (parts.length) h += footNote(parts.join('. ') + '.');
+  h += groupLabel('Put the entries into') + `<div class="seg">${[['current', 'Current period'], ['monthly', 'By month'], ['single', 'One period']].map(([k, l]) => `<button data-act="importMode" data-v="${k}" aria-pressed="${a.mode === k}">${l}</button>`).join('')}</div>`;
+  if (a.mode === 'current') {
+    const c = cur();
+    let t = `All ${plural(plan.fresh.length, 'entry', 'entries')} go into your current period, so they show on Home, like you added them one by one.`;
+    if (plan.place.moveStart) t += ` Its start date moves from ${fMDY(c.start)} to <b>${fMDY(plan.place.moveStart)}</b>.`;
+    const overlap = plan.place.moveStart ? savedList().filter(p => p.end >= plan.place.moveStart).length : 0;
+    if (overlap) t += ` ${overlap === 1 ? '1 past period has' : `${overlap} past periods have`} dates inside that range.`;
+    h += footNote(t);
+  } else {
+    const inExisting = Array.from(plan.place.into.values()).reduce((n, l) => n + l.length, 0);
+    const parts = [];
+    if (inExisting) parts.push(`${plural(inExisting, 'entry', 'entries')} go into ${plural(plan.place.into.size, 'period')} you already have`);
+    if (plan.place.fresh.length) parts.push(`${plan.place.fresh.length === 1 ? '1 new period is' : `${plan.place.fresh.length} new periods are`} created${plan.place.fresh.length > 1 ? ` (${shortRange(plan.place.fresh[0].start, plan.place.fresh[plan.place.fresh.length - 1].end)})` : ''}`);
+    if (parts.length) h += footNote(parts.join('. ') + '.');
+  }
   if (plan.signMode === 'neg' || a.includePositive) h += `<div class="info"><p>${a.includePositive ? 'Positive amounts are imported as expenses too.' : 'Your file has minus and plus amounts: minus = expense, plus = income (skipped).'}</p><button class="lnk sm" data-act="importPos">${a.includePositive ? 'Skip positive amounts (income)' : 'Import positive amounts too'}</button></div>`;
   h += groupLabel('First entries') + `<div class="list">${plan.rows.slice(0, 5).map(r => `<div class="row set"><span class="row-b"><span class="row-t"><bdi>${esc(r.note || r.cat)}</bdi></span><span class="row-s"><bdi>${esc(r.cat)}</bdi> \u00b7 ${fMDY(r.ts)}</span></span><span class="row-v ink">${money(r.cents, r.code)} ${esc(r.code)}</span></div>`).join('')}</div>`;
   h += `<button class="btn mt" data-act="importGo" ${plan.fresh.length ? '' : 'disabled'}>${plan.fresh.length ? `Import ${plural(plan.fresh.length, 'entry', 'entries')}` : 'Nothing new to import'}</button><div class="pad-b"></div>`;
@@ -2510,6 +2524,8 @@ function doImport() {
     }
     p.items.push(it); added++;
   };
+  let startWas = null, startPid = null;
+  if (plan.place.moveStart) { const c = cur(); startWas = c.start; startPid = c.id; c.start = plan.place.moveStart; }
   for (const [pid, list] of plan.place.into) { const p = byId(pid); for (const r of list) place(p, r); }
   let newPeriods = 0;
   for (const np of plan.place.fresh) {
@@ -2518,7 +2534,7 @@ function doImport() {
     if (p.items.length) { S.periods.push(p); newPeriods++; }
   }
   S.periods.sort((x, y) => x.start - y.start);
-  S.settings.imports.push({ id: impId, at: now, file: a.fileName, count: added, periods: newPeriods, cats: created });
+  S.settings.imports.push({ id: impId, at: now, file: a.fileName, count: added, periods: newPeriods, cats: created, startWas, startPid });
   S.settings.imports = S.settings.imports.slice(-10);
   persist();
   importState = null;
@@ -2536,6 +2552,9 @@ function undoImport(id) {
       const before = snapshot();
       for (const p of S.periods) p.items = p.items.filter(it => it.imp !== id);
       S.periods = S.periods.filter(p => !(p.imp === id && !p.items.length));
+      // the import moved the current period's start date back: put it back (not after an expense still in it)
+      const sp = rec.startWas && byId(rec.startPid);
+      if (sp) sp.start = Math.min(rec.startWas, ...sp.items.map(it => sod(it.ts)));
       const inUse = new Set();
       for (const p of S.periods) for (const it of p.items) inUse.add(it.cat);
       S.categories = S.categories.filter(c => !(rec.cats || []).includes(c.id) || inUse.has(c.id));
