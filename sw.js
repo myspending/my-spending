@@ -1,5 +1,5 @@
-/* My Spending \u2014 offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '1.0.0';
+/* My Spending - offline support. Bump VERSION whenever any app file changes. */
+const VERSION = '2.0.0';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',
@@ -7,10 +7,13 @@ const FILES = [
   'app.css',
   'app.js',
   'pdf.js',
+  'pdfread.js',
+  'pdfread-worker.js',
   'manifest.webmanifest',
   'apple-touch-icon.png',
   'icon-192.png',
-  'icon-512.png'
+  'icon-512.png',
+  'icon-maskable-512.png'
 ];
 
 self.addEventListener('install', event => {
@@ -44,7 +47,11 @@ self.addEventListener('fetch', event => {
   }
   event.respondWith(
     caches.open(CACHE).then(cache =>
-      cache.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req))
+      cache.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req).then(res => {
+        // keep a copy of anything else from this site, so it also works offline next time
+        if (res && res.ok && res.type === 'basic') cache.put(req, res.clone());
+        return res;
+      }))
     )
   );
 });

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="auto" data-card="sapphire">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light">
-<meta name="theme-color" content="#F5F5F7">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F2F2F7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -14,14 +14,15 @@
 <meta name="description" content="Track your spending in periods you start and end yourself. Data stays on your iPhone.">
 <title>My Spending</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="stylesheet" href="app.css">
+<script>try{var s=(JSON.parse(localStorage.getItem('myspending.data.v1')||'{}').settings)||{},d=document.documentElement;if(s.appearance)d.setAttribute('data-theme',s.appearance);if(s.cardColor)d.setAttribute('data-card',s.cardColor)}catch(e){}</script>
 <script src="app.js" defer></script>
 </head>
 <body>
 <main id="view"></main>
-<nav id="tabbar" class="tabbar" aria-label="Main"></nav>
+<nav id="tabbar" aria-label="Main"></nav>
 <div id="layer"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <input id="fileIn" type="file" hidden>
