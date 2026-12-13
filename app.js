@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 
-const VERSION = '2.1.1';
+const VERSION = '2.2.0';
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -135,11 +135,12 @@ const PAL = [
   ['#4FD6C5', '#16A394'], ['#B07A50', '#7E5130'], ['#B5E655', '#6FAF1A'], ['#AEAEB4', '#7C7C84']
 ];
 const CARD_COLORS = [['sapphire', 'Sapphire'], ['emerald', 'Emerald'], ['titanium', 'Titanium'], ['pearl', 'Pearl'],
-  ['rose', 'Rose gold'], ['ruby', 'Ruby'], ['orange', 'Orange']];
+  ['rose', 'Rose gold'], ['ruby', 'Ruby'], ['orange', 'Orange'], ['amethyst', 'Amethyst'], ['gold', 'Gold']];
 // solid colors used for each card in charts and the PDF banner
 const CARD_HEX = { sapphire: ['#5B7BEA', '#2C44B0', '#111B57'], emerald: ['#36B08D', '#157159', '#093A2E'], titanium: ['#50505A', '#28282D', '#111113'],
-  pearl: ['#FFFFFF', '#E4F2F8', '#F0EDF9'], rose: ['#FBE2DC', '#DDA9A0', '#B27C74'], ruby: ['#E2506A', '#A31E36', '#4E0915'], orange: ['#FFB061', '#F26A00', '#8A3300'] };
-const lightCard = c => c === 'pearl' || c === 'rose';
+  pearl: ['#FFFFFF', '#E4F2F8', '#F0EDF9'], rose: ['#FBE2DC', '#DDA9A0', '#B27C74'], ruby: ['#E2506A', '#A31E36', '#4E0915'], orange: ['#FFB061', '#F26A00', '#8A3300'],
+  amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'] };
+const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold';
 
 /* ---------------- small helpers ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -335,7 +336,7 @@ function normSettings(st) {
   d.changedAt = num(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
-  if (['writing', 'count', 'wallet', 'card', 'off'].includes(st.intro)) d.intro = st.intro;
+  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'card', 'off'].includes(st.intro)) d.intro = st.intro;
   if (num(st.introSec) >= 1 && num(st.introSec) <= 5) d.introSec = Math.round(num(st.introSec) * 2) / 2;
   d.hideCats = !!st.hideCats;
   if (okCode(st.mainCurrency)) d.mainCurrency = st.mainCurrency;
@@ -3601,6 +3602,8 @@ function registerSW() {
  * Shown on a fresh start only (a new page load of the Home Screen app), never when you come back to it. */
 const INTROS = [
   ['writing', 'Writing', 'The name is written, then moves up'],
+  ['signature', 'Signature', 'The name is signed by hand, then opens like doors'],
+  ['receipt', 'Receipt', 'A receipt prints this period\u2019s total, then tears off'],
   ['count', 'Count up', 'This period\u2019s total counts up'],
   ['wallet', 'Wallet', 'Your card flips in and slides into place'],
   ['card', 'Card', 'The screen shrinks into your card'],
@@ -3613,7 +3616,7 @@ function playSplash() {
   const el = $('#splash');
   if (!el) return;
   if (!splashOn) { el.remove(); return; }
-  const fn = { count: introCount, wallet: introWallet, card: introCard }[document.documentElement.getAttribute('data-splash')] || introWriting;
+  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, card: introCard }[document.documentElement.getAttribute('data-splash')] || introWriting;
   const D = Math.round((S ? S.settings.introSec : 1.5) * 1000);
   const done = () => { el.remove(); document.documentElement.classList.remove('app-open'); splashOn = false; applyTheme(); };
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -3633,6 +3636,61 @@ function introWriting(el, D, done) {
     if (name) name.animate([{ transform: 'translate(-50%, -50%)', opacity: 1 }, { transform: 'translate(-50%, calc(-50% - 110px))', opacity: .5 }], { duration: E, easing: ease, fill: 'forwards' });
     el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], { duration: E, easing: ease, fill: 'forwards' }).onfinish = done;
   }, D - E);
+}
+// signature: the name is signed by hand with a glowing pen, a flourish underlines it, then the screen opens like doors
+function introSignature(el, D, done) {
+  const E = Math.min(800, Math.max(420, D * 0.28)), body = D - E;
+  el.style.setProperty('--sw', Math.round(body * 0.62) + 'ms');
+  el.style.setProperty('--fw', Math.round(body * 0.22) + 'ms');
+  el.classList.add('go');
+  setTimeout(() => { barBack(); splashDoors(el, E, done); }, body);
+}
+// split what's on screen into two halves that slide apart
+function splashDoors(el, E, done) {
+  el.classList.add('fin');
+  const top = document.createElement('div'), bot = document.createElement('div');
+  top.className = 'sp-door top'; bot.className = 'sp-door bot';
+  for (const k of [...el.children]) {
+    const c = k.cloneNode(true);
+    c.removeAttribute('id');
+    bot.appendChild(c); top.appendChild(k);
+  }
+  el.append(top, bot);
+  const o = { duration: E, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' };
+  top.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-52%)' }], o);
+  bot.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(52%)' }], o).onfinish = done;
+}
+// receipt: a paper receipt with this period's total feeds out of a printer slot, tears off and flies away
+function receiptHTML() {
+  const p = S.periods.length ? cur() : null, st = p ? stats(p) : null;
+  const code = p ? p.currency : mainCur(), total = st ? Math.max(0, st.total) : 0;
+  const fixed = total % 100 !== 0 && !zeroDec(code), now = new Date(), two = n => String(n).padStart(2, '0');
+  const day = d => `${MONTHS[d.getMonth()].toUpperCase()} ${d.getDate()}, ${d.getFullYear()}`;
+  const row = (a, b, cls = '') => `<div class="r-row${cls ? ' ' + cls : ''}"><span>${esc(a)}</span><span>${esc(b)}</span></div>`;
+  return `<div class="sp-paper"><div class="r-name">MY SPENDING</div><div class="r-sub">PERSONAL RECEIPT</div>`
+    + row('DATE', day(now)) + row('TIME', `${two(now.getHours())}:${two(now.getMinutes())}`) + '<div class="r-cut"></div>'
+    + (p ? row('SINCE', day(new Date(p.start))) + row('ENTRIES', String(p.items.length)) : row('PERIOD', 'NEW'))
+    + row('TOTAL', `${fixed ? money(total, code, { fixed: true }) : money(total, code)} ${code}`, 'r-tot')
+    + '<div class="r-cut"></div><div class="r-thx">THANK YOU</div><div class="r-bar"></div></div>';
+}
+function introReceipt(el, D, done) {
+  const box = el.querySelector('.sp-rcpt');
+  if (!box) { done(); return; }
+  box.innerHTML = receiptHTML();
+  const H = box.firstElementChild.offsetHeight;
+  const E = Math.min(900, Math.max(450, D * 0.3)), body = D - E;
+  box.animate([{ height: '0px' }, { height: H + 'px' }], { duration: body * 0.82, easing: 'cubic-bezier(.3,.15,.55,1)', fill: 'forwards' });
+  setTimeout(() => {
+    barBack();
+    const fly = box.animate([
+      { transform: 'translateX(-50%) translateY(0) rotate(0deg)' },
+      { transform: 'translateX(-50%) translateY(7px) rotate(-1.6deg)', offset: .16 },
+      { transform: 'translateX(-50%) translateY(-125vh) rotate(-9deg)' }], { duration: E, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' });
+    for (const x of [$('#spCard'), el.querySelector('.sp-slot')]) {
+      if (x) x.animate([{ opacity: 1 }, { opacity: 0 }], { duration: E * 0.55, delay: E * 0.45, easing: 'ease-out', fill: 'forwards' });
+    }
+    fly.onfinish = done;
+  }, body);
 }
 // count up: this period's total counts from 0, then it all zooms away
 function introCount(el, D, done) {
@@ -3716,9 +3774,11 @@ function splashCard(el, done, M = 640, F = 200) {
   el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: F, delay: M - 60, easing: 'ease-out', fill: 'forwards' }).onfinish = done;
 }
 const SPLASH_LETTERS = [['m',0],['y',1],['s',2.6],['p',3.6],['e',4.6],['n',5.6],['d',6.6],['i',7.6],['n',8.6],['g',9.6]];   // letter, when the pen reaches it
-const splashHTML = () => `<div id="splash" aria-hidden="true"><div id="spCard" class="mc k-${S.settings.cardColor}"><span class="holo"></span></div><span class="sp-sweep"></span><div class="sp-name">`
+const splashHTML = () => `<div id="splash" aria-hidden="true"><div id="spCard" class="mc sp-bg k-${S.settings.cardColor}"><span class="holo"></span></div><span class="sp-sweep"></span><div class="sp-name">`
   + [SPLASH_LETTERS.slice(0, 2), SPLASH_LETTERS.slice(2)].map(w => `<span class="w">${w.map(([ch, d]) => `<i style="--d:${d}"><b>${ch}</b></i>`).join('')}</span>`).join('')
-  + '</div><div class="sp-num"><span class="sp-l">Spent this period</span><b>0</b><small></small></div></div>';
+  + '</div><div class="sp-num"><span class="sp-l">Spent this period</span><b>0</b><small></small></div>'
+  + '<div class="sp-sign"><span class="sp-sig">My Spending</span><svg class="sp-flourish" viewBox="0 0 300 44" aria-hidden="true"><path pathLength="1" d="M8 30 C 64 44, 132 40, 178 26 S 262 6, 292 16"/></svg><span class="sp-nib"></span></div>'
+  + '<div class="sp-slot"></div><div class="sp-rcpt"></div></div>';
 // play it now (from Settings), on Home, as it looks when the app starts
 function splashPreview() {
   closeAll();

@@ -1,5 +1,5 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.1.1';
+const VERSION = '2.2.0';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',
@@ -13,7 +13,8 @@ const FILES = [
   'apple-touch-icon.png',
   'icon-192.png',
   'icon-512.png',
-  'icon-maskable-512.png'
+  'icon-maskable-512.png',
+  'sign.woff2'
 ];
 
 self.addEventListener('install', event => {

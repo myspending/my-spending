@@ -34,6 +34,8 @@ html[data-card="pearl"]{--acc1:#B9A8E8;--acc2:#7E6CC4}
 html[data-card="rose"]{--acc1:#E9B3A9;--acc2:#B27C74}
 html[data-card="ruby"]{--acc1:#E2506A;--acc2:#A31E36}
 html[data-card="orange"]{--acc1:#FFB061;--acc2:#F26A00}
+html[data-card="amethyst"]{--acc1:#A77BF3;--acc2:#6A3FC9}
+html[data-card="gold"]{--acc1:#E0B44E;--acc2:#A87A1F}
 
 *{box-sizing:border-box;margin:0;padding:0}
 html{background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}
@@ -130,10 +132,12 @@ button.mc:active{transform:scale(.985)}
 .k-titanium{background:radial-gradient(125% 95% at 0% 0%,#50505A 0%,#28282D 44%,#111113 100%)}
 .k-ruby{background:radial-gradient(125% 95% at 0% 0%,#E2506A 0%,#A31E36 45%,#4E0915 100%)}
 .k-orange{background:radial-gradient(125% 95% at 0% 0%,#FFB061 0%,#F26A00 46%,#8A3300 100%)}
+.k-amethyst{background:radial-gradient(125% 95% at 0% 0%,#A77BF3 0%,#6A3FC9 44%,#2C1260 100%)}
+.k-gold{background:radial-gradient(125% 95% at 0% 0%,#FFF1C1 0%,#E6BE5A 46%,#A87A1F 100%);color:#3A2A0A!important}
 .k-rose{background:radial-gradient(125% 95% at 0% 0%,#FBE2DC 0%,#DDA9A0 48%,#B27C74 100%);color:#3A2320!important}
 .k-pearl{background:linear-gradient(135deg,#FFFFFF 0%,#F0EDF9 32%,#E4F2F8 62%,#FAEDF3 100%);color:#1C1C22!important}
 .k-pearl{box-shadow:0 26px 40px -24px rgba(60,60,90,.45),0 2px 6px rgba(0,0,0,.08),inset 0 0 0 1px rgba(0,0,0,.05)}
-.k-rose .mc-det,.k-pearl .mc-det{background:rgba(255,255,255,.62);border-color:rgba(0,0,0,.06)}
+.k-rose .mc-det,.k-pearl .mc-det,.k-gold .mc-det{background:rgba(255,255,255,.62);border-color:rgba(0,0,0,.06)}
 .swatch{width:24px;height:16px;border-radius:4px;display:block;flex:none}
 
 /* tiles */
@@ -612,7 +616,7 @@ body.wide #tabbar{left:50%;right:auto;transform:translateX(-50%);width:520px;max
  * stretched to the length chosen in Settings (1–5 s). Styles: writing, count (up), wallet, card. */
 #splash{display:none}
 html.app-open #splash{position:fixed;inset:0;z-index:300;display:block;pointer-events:none;animation:spSafe 0s linear 8s forwards}
-#spCard{position:fixed;left:0;top:0;width:100%;height:100%;margin:0;border-radius:0;box-shadow:none;transition:none}
+#spCard,.sp-bg{position:fixed;left:0;top:0;width:100%;height:100%;margin:0;border-radius:0;box-shadow:none;transition:none}
 .sp-name{position:fixed;left:50%;top:50%;z-index:2;transform:translate(-50%,-50%);transform-origin:0 0;color:#fff;white-space:nowrap;
   font-size:clamp(44px,12vw,68px);font-weight:600;line-height:1.04;letter-spacing:-.01em}
 .sp-name .w{display:block}
@@ -621,6 +625,7 @@ html.app-open #splash{position:fixed;inset:0;z-index:300;display:block;pointer-e
 .sp-sweep,.sp-num{display:none}
 html[data-card="pearl"] .sp-name,html[data-card="pearl"] .sp-num{color:#1C1C22}
 html[data-card="rose"] .sp-name,html[data-card="rose"] .sp-num{color:#3A2320}
+html[data-card="gold"] .sp-name,html[data-card="gold"] .sp-num{color:#3A2A0A}
 /* writing: the big name is written letter by letter with a pen line, then it all moves up */
 html[data-splash="writing"] #spCard{box-shadow:0 14px 40px rgba(0,0,0,.35)}
 html[data-splash="writing"] .sp-name{font-size:clamp(62px,17.5vw,112px);letter-spacing:-.025em;line-height:1.02;transform-origin:50% 50%}
@@ -645,6 +650,45 @@ html[data-splash="wallet"] #spCard::after{content:'';position:absolute;inset:0;z
 /* card: a light passes while the name shows, then the screen shrinks into the card on Home */
 html[data-splash="card"] #splash.go .sp-sweep{display:block;position:fixed;top:-25%;bottom:-25%;left:0;width:55%;z-index:1;
   background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.2),rgba(255,255,255,0));transform:translateX(-150%) skewX(-18deg);animation:spSweep var(--hold,1s) ease-in-out forwards}
+/* signature: the name is signed by hand with a glowing pen, a flourish underlines it, then the screen opens like two doors */
+@font-face{font-family:"MS Sign";src:url(sign.woff2) format("woff2");font-display:block}
+/* "MS Sign" is Great Vibes (Copyright 2010 The Great Vibes Pro Project Authors), SIL Open Font License 1.1 — see sign-font-license.txt */
+.sp-sign,.sp-slot,.sp-rcpt{display:none}
+html[data-splash="signature"] .sp-name,html[data-splash="receipt"] .sp-name{display:none}
+html[data-splash="signature"] .sp-sign{display:block;position:fixed;left:50%;top:45%;z-index:2;transform:translate(-50%,-50%);color:#fff;text-align:center}
+html[data-card="pearl"] .sp-sign{color:#1C1C22}
+html[data-card="rose"] .sp-sign{color:#3A2320}
+html[data-card="gold"] .sp-sign{color:#3A2A0A}
+.sp-sig{display:block;font-family:"MS Sign",cursive;font-weight:400;font-size:clamp(60px,18vw,124px);line-height:1.18;white-space:nowrap;padding:0 .14em;clip-path:inset(-30% 101% -30% -12%)}
+.sp-flourish{display:block;width:86%;height:auto;margin:-.12em auto 0;overflow:visible}
+.sp-flourish path{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1}
+.sp-nib{position:absolute;left:4%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:currentColor;box-shadow:0 0 14px 5px rgba(255,255,255,.7);opacity:0}
+#splash.go .sp-sig{animation:spSig var(--sw,900ms) cubic-bezier(.4,.1,.6,.95) forwards}
+#splash.go .sp-nib{animation:spNib var(--sw,900ms) cubic-bezier(.4,.1,.6,.95) forwards}
+#splash.go .sp-flourish path{animation:spFlo var(--fw,400ms) cubic-bezier(.3,.6,.4,1) var(--sw,900ms) forwards}
+#splash.fin .sp-sig{animation:none;clip-path:none}
+#splash.fin .sp-flourish path{animation:none;stroke-dashoffset:0}
+#splash.fin .sp-nib{display:none}
+.sp-door{position:fixed;inset:0;z-index:5;overflow:hidden;transform:translateZ(0)}
+.sp-door.top{clip-path:inset(0 0 50% 0)}
+.sp-door.bot{clip-path:inset(50% 0 0 0)}
+@keyframes spSig{to{clip-path:inset(-30% -12% -30% -12%)}}
+@keyframes spNib{0%{left:4%;top:60%;opacity:1}14%{top:34%}28%{top:64%}42%{top:40%}56%{top:62%}70%{top:36%}86%{top:58%;opacity:1}100%{left:97%;top:48%;opacity:0}}
+@keyframes spFlo{to{stroke-dashoffset:0}}
+/* receipt: a paper receipt with this period's total feeds out of a printer slot, then tears off and flies away */
+html[data-splash="receipt"] .sp-slot{display:block;position:fixed;left:50%;top:72%;z-index:3;width:min(86vw,348px);height:16px;transform:translateX(-50%);border-radius:8px;
+  background:linear-gradient(#08080c,#2b2b34);box-shadow:inset 0 3px 6px rgba(0,0,0,.75),0 1px 0 rgba(255,255,255,.2)}
+html[data-splash="receipt"] .sp-rcpt{display:block;position:fixed;left:50%;bottom:calc(28% - 8px);z-index:2;width:min(78vw,312px);height:0;overflow:hidden;transform:translateX(-50%);filter:drop-shadow(0 14px 24px rgba(0,0,0,.35))}
+.sp-paper{position:absolute;left:0;right:0;top:0;padding:24px 18px 28px;background:#FFFDF6;color:#25252A;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px;line-height:1.6;
+  -webkit-mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/12px 51% repeat-x,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/12px 51% repeat-x;
+  mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/12px 51% repeat-x,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/12px 51% repeat-x}
+.sp-paper .r-name{font-size:21px;font-weight:800;letter-spacing:.18em;text-align:center;line-height:1.3}
+.sp-paper .r-sub{font-size:10.5px;text-align:center;opacity:.55;letter-spacing:.12em;margin-bottom:10px}
+.sp-paper .r-row{display:flex;justify-content:space-between;gap:12px;white-space:nowrap}
+.sp-paper .r-cut{border-top:1.5px dashed rgba(0,0,0,.32);margin:9px 0}
+.sp-paper .r-tot{font-weight:800;font-size:15px}
+.sp-paper .r-thx{text-align:center;font-weight:700;letter-spacing:.22em;margin-top:10px}
+.sp-paper .r-bar{height:34px;margin:10px 8px 0;background:repeating-linear-gradient(90deg,#25252A 0 2px,#0000 2px 4px,#25252A 4px 5px,#0000 5px 8px,#25252A 8px 11px,#0000 11px 12px,#25252A 12px 13px,#0000 13px 17px)}
 @keyframes spWrite{from{clip-path:inset(-30% 100% -30% -10%)}to{clip-path:inset(-30% -12% -30% -10%)}}
 @keyframes spPen{0%{left:0;opacity:1}99%{left:100%;opacity:1}100%{left:100%;opacity:0}}
 @keyframes spNumIn{to{opacity:1;transform:none}}
