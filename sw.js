@@ -1,8 +1,8 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.2.2';
+const VERSION = '2.2.3';
 // shown in the app by Check for updates: the day this version was made (filled in by the build) and what is new
-const RELEASED = '2026-12-13';
-const NOTES = 'New opening animation: Wallet + Signature. Choose it in Settings > Opening animation.|Check for updates now tells you clearly when you are up to date, or shows the new version with its date and what is new, and asks before updating.';
+const RELEASED = '2026-12-14';
+const NOTES = 'New app icon: bold lime my spending. To see it on your Home Screen, add the app again from Safari.|New Lime theme, made from the icon: Settings > Theme > Lime. It also turns on the Lime card and the Lime opening animation.|New card color: Lime.|New opening animation: Lime.';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',
@@ -17,7 +17,9 @@ const FILES = [
   'icon-192.png',
   'icon-512.png',
   'icon-maskable-512.png',
-  'sign.woff2'
+  'sign.woff2',
+  'brand-my.woff2',
+  'brand-sp.woff2'
 ];
 
 self.addEventListener('install', event => {

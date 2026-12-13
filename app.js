@@ -4,9 +4,9 @@
 (() => {
 'use strict';
 
-const VERSION = '2.2.2';
-const RELEASED = '2026-12-13';   // the day this version was made (filled in by the build)
-const NOTES = 'New opening animation: Wallet + Signature. Choose it in Settings > Opening animation.|Check for updates now tells you clearly when you are up to date, or shows the new version with its date and what is new, and asks before updating.';   // what is new in this version, one line per |
+const VERSION = '2.2.3';
+const RELEASED = '2026-12-14';   // the day this version was made (filled in by the build)
+const NOTES = 'New app icon: bold lime my spending. To see it on your Home Screen, add the app again from Safari.|New Lime theme, made from the icon: Settings > Theme > Lime. It also turns on the Lime card and the Lime opening animation.|New card color: Lime.|New opening animation: Lime.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -137,12 +137,12 @@ const PAL = [
   ['#4FD6C5', '#16A394'], ['#B07A50', '#7E5130'], ['#B5E655', '#6FAF1A'], ['#AEAEB4', '#7C7C84']
 ];
 const CARD_COLORS = [['sapphire', 'Sapphire'], ['emerald', 'Emerald'], ['titanium', 'Titanium'], ['pearl', 'Pearl'],
-  ['rose', 'Rose gold'], ['ruby', 'Ruby'], ['orange', 'Orange'], ['amethyst', 'Amethyst'], ['gold', 'Gold']];
+  ['rose', 'Rose gold'], ['ruby', 'Ruby'], ['orange', 'Orange'], ['amethyst', 'Amethyst'], ['gold', 'Gold'], ['lime', 'Lime']];
 // solid colors used for each card in charts and the PDF banner
 const CARD_HEX = { sapphire: ['#5B7BEA', '#2C44B0', '#111B57'], emerald: ['#36B08D', '#157159', '#093A2E'], titanium: ['#50505A', '#28282D', '#111113'],
   pearl: ['#FFFFFF', '#E4F2F8', '#F0EDF9'], rose: ['#FBE2DC', '#DDA9A0', '#B27C74'], ruby: ['#E2506A', '#A31E36', '#4E0915'], orange: ['#FFB061', '#F26A00', '#8A3300'],
-  amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'] };
-const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold';
+  amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'], lime: ['#E4FF6B', '#B6F23A', '#86D21F'] };
+const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold' || c === 'lime';
 
 /* ---------------- small helpers ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -305,7 +305,7 @@ const DEF_CATS = [
 ];
 const defSettings = () => ({
   lastBackupAt: null, snoozeUntil: 0, changedAt: 0,
-  cardColor: 'sapphire', appearance: 'auto', hideCats: false, intro: 'writing', introSec: 1.5,
+  cardColor: 'sapphire', appearance: 'auto', look: 'classic', hideCats: false, intro: 'writing', introSec: 1.5,
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
@@ -337,8 +337,9 @@ function normSettings(st) {
   d.snoozeUntil = num(st.snoozeUntil);
   d.changedAt = num(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
+  if (st.look === 'lime') d.look = 'lime';
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
-  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'off'].includes(st.intro)) d.intro = st.intro;
+  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'off'].includes(st.intro)) d.intro = st.intro;
   if (num(st.introSec) >= 1 && num(st.introSec) <= 5) d.introSec = Math.round(num(st.introSec) * 2) / 2;
   d.hideCats = !!st.hideCats;
   if (okCode(st.mainCurrency)) d.mainCurrency = st.mainCurrency;
@@ -726,9 +727,12 @@ function applyTheme() {
   const st = S ? S.settings : defSettings();
   root.dataset.theme = st.appearance;
   root.dataset.card = st.cardColor;
+  root.dataset.look = st.look === 'lime' ? 'lime' : 'classic';
   const dark = isDark();
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', splashOn ? (CARD_HEX[st.cardColor] || CARD_HEX.sapphire)[/^wallet/.test(root.getAttribute('data-splash') || '') ? 2 : 1] : dark ? '#000000' : '#F2F2F7');
+  const sp = root.getAttribute('data-splash') || '';
+  if (meta) meta.setAttribute('content', splashOn ? (sp === 'lime' ? '#D4FB58' : (CARD_HEX[st.cardColor] || CARD_HEX.sapphire)[/^wallet/.test(sp) ? 2 : 1])
+    : dark ? '#000000' : st.look === 'lime' ? '#F1F5E8' : '#F2F2F7');
   const cs = $('meta[name="color-scheme"]');
   if (cs) cs.setAttribute('content', st.appearance === 'auto' ? 'light dark' : st.appearance);
 }
@@ -819,7 +823,7 @@ function mainCardHTML(p, opts = {}) {
   const total = money(st.total, c);
   const size = total.length > 12 ? ' xs' : total.length > 9 ? ' s' : '';
   const tag = opts.act ? `button data-act="${opts.act}" data-id="${p.id}"` : 'div';
-  return `<${tag} class="mc k-${color}${opts.small ? ' sm' : ''}"><span class="holo"></span><span class="mc-lo">my<br>spending</span><span class="mc-cp">${esc(sub)}</span>
+  return `<${tag} class="mc k-${color}${opts.small ? ' sm' : ''}"><span class="holo"></span><span class="mc-lo"><b>my</b><br>spending</span><span class="mc-cp">${esc(sub)}</span>
     ${opts.small ? '' : '<span class="chip"></span>'}<span class="mc-tl">Total spent</span><span class="mc-tn${size}">${total}<small>${esc(c)}</small></span>
     ${opts.details ? `<span class="mc-det">Details${ic('right', 14, 2.6)}</span>` : ''}</${opts.act ? 'button' : 'div'}>`;
 }
@@ -1668,6 +1672,8 @@ TABS.settings = () => {
   try { kb = Math.max(1, Math.round((localStorage.getItem(KEY) || '').length / 1024)); } catch (e) { kb = 0; }
   return largeHeader('Settings') +
     groupLabel('Look') + `<div class="list">
+      <div class="row set">${setIcon('sliders', 'linear-gradient(160deg,#D9FF5A,#86D21F)')}<span class="row-b"><span class="row-t">Theme</span><span class="row-s">Lime matches the app icon</span></span></div>
+      <div class="seg in-list">${[['classic', 'Classic'], ['lime', 'Lime']].map(([k, l]) => `<button data-act="look" data-v="${k}" aria-pressed="${(st.look === 'lime' ? 'lime' : 'classic') === k}">${l}</button>`).join('')}</div>
       ${r('cardColor', 'palette', '#007AFF', 'Card color', esc(cc[1]), `<span class="swatch k-${cc[0]}"></span>`)}
       <div class="row set">${setIcon('moon', '#5856D6')}<span class="row-b"><span class="row-t">Appearance</span></span></div>
       <div class="seg in-list">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-act="appear" data-v="${k}" aria-pressed="${st.appearance === k}">${l}</button>`).join('')}</div>
@@ -3394,6 +3400,15 @@ const A = {
     splashPreview();
   },
   appear(el) { S.settings.appearance = el.dataset.v; persist(); refresh(); },
+  // Lime theme: the app icon's colors; it also turns on the Lime card and the Lime opening animation
+  look(el) {
+    const lime = el.dataset.v === 'lime';
+    if ((S.settings.look === 'lime') === lime) return;
+    S.settings.look = lime ? 'lime' : 'classic';
+    if (lime) { S.settings.cardColor = 'lime'; S.settings.intro = 'lime'; }
+    persist(); refresh();
+    toast(lime ? 'Lime theme on, with the Lime card and opening animation.' : 'Classic theme on.');
+  },
   categories() { go('categories'); },
   mainCur() { openCurrency(mainCur(), setMainCurrency, { title: 'Main currency' }); },
   favorites() { go('favorites'); },
@@ -3806,6 +3821,7 @@ const INTROS = [
   ['wallet', 'Wallet', 'Your card flips in and slides into place'],
   ['walletsign', 'Wallet + Signature', 'Your card flips in, the name is signed on it by hand, then it slides into place'],
   ['card', 'Card', 'The screen shrinks into your card'],
+  ['lime', 'Lime', 'The app icon pops up, then slides away'],
 ];
 const secStr = n => (n % 1 ? n.toFixed(1) : String(n)) + ' s';
 const introLabel = () => S.settings.intro === 'off' ? 'Off' : ((INTROS.find(x => x[0] === S.settings.intro) || INTROS[0])[1] + ' \u00b7 ' + secStr(S.settings.introSec));
@@ -3815,7 +3831,7 @@ function playSplash() {
   const el = $('#splash');
   if (!el) return;
   if (!splashOn) { el.remove(); return; }
-  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, walletsign: introWalletSign, card: introCard }[document.documentElement.getAttribute('data-splash')] || introWriting;
+  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, walletsign: introWalletSign, card: introCard, lime: introLime }[document.documentElement.getAttribute('data-splash')] || introWriting;
   const D = Math.round((S ? S.settings.introSec : 1.5) * 1000);
   const done = () => { el.remove(); document.documentElement.classList.remove('app-open'); splashOn = false; applyTheme(); };
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -3923,7 +3939,7 @@ function walletCard(el) {
   else {
     card = document.createElement('div');
     card.className = 'mc k-' + S.settings.cardColor;
-    card.innerHTML = '<span class="holo"></span><span class="mc-lo">my<br>spending</span><span class="chip"></span>';
+    card.innerHTML = '<span class="holo"></span><span class="mc-lo"><b>my</b><br>spending</span><span class="chip"></span>';
   }
   card.removeAttribute('data-act'); card.removeAttribute('data-id');
   card.classList.add('sp-wcard');
@@ -3987,6 +4003,21 @@ function introWalletSign(el, D, done) {
     walletLand(el, w, Y, done);
   }, start + body);
 }
+// lime: the app icon's bold "my" pops up on lime, "spending" slides in under it, then it all slides up and away
+function introLime(el, D, done) {
+  const box = el.querySelector('.sp-lime'), my = box && box.querySelector('b'), sp = box && box.querySelector('span');
+  if (!box || !my || !sp) { done(); return; }
+  const E = Math.min(800, Math.max(380, D * 0.3)), P = Math.min(950, Math.max(430, (D - E) * 0.62));
+  my.animate([{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'scale(1.07)', offset: .62 }, { opacity: 1, transform: 'scale(1)' }],
+    { duration: P, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+  sp.animate([{ opacity: 0, transform: 'translateY(45%)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: Math.round(P * .7), delay: Math.round(P * .42), easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+  setTimeout(() => {
+    barBack();
+    const o = { duration: E, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' };
+    box.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-24vh)' }], o);
+    el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], o).onfinish = done;
+  }, D - E);
+}
 // card: the name shows while a light passes, then the screen shrinks into the card on Home
 function introCard(el, D, done) {
   const M = Math.min(900, Math.max(560, D * 0.4)), F = 180, hold = Math.max(0, D - M - F + 60);
@@ -4016,7 +4047,7 @@ const splashHTML = () => `<div id="splash" aria-hidden="true"><div id="spCard" c
   + [SPLASH_LETTERS.slice(0, 2), SPLASH_LETTERS.slice(2)].map(w => `<span class="w">${w.map(([ch, d]) => `<i style="--d:${d}"><b>${ch}</b></i>`).join('')}</span>`).join('')
   + '</div><div class="sp-num"><span class="sp-l">Spent this period</span><b>0</b><small></small></div>'
   + '<div class="sp-sign"><span class="sp-sig">My Spending</span><svg class="sp-flourish" viewBox="0 0 300 44" aria-hidden="true"><path pathLength="1" d="M8 30 C 64 44, 132 40, 178 26 S 262 6, 292 16"/></svg><span class="sp-nib"></span></div>'
-  + '<div class="sp-slot"></div><div class="sp-rcpt"></div></div>';
+  + '<div class="sp-slot"></div><div class="sp-rcpt"></div><div class="sp-lime"><b>my</b><span>spending</span></div></div>';
 // play it now (from Settings), on Home, as it looks when the app starts
 function splashPreview() {
   closeAll();

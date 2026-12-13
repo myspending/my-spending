@@ -736,3 +736,30 @@ html,body,*{scrollbar-width:none}
 .upd-new li{font-size:14.5px;line-height:1.38;color:var(--sec);margin:3px 0}
 .upd-note{font-size:13.5px;color:var(--mut);text-align:center;line-height:1.4;margin:14px 6px 0}
 .upd+.upd-steps{margin-top:12px}
+
+/* ---------- Lime: the app icon's look (card color, theme, opening animation) ---------- */
+@font-face{font-family:"MS Brand";font-weight:900;src:url(brand-my.woff2) format("woff2");font-display:block}
+@font-face{font-family:"MS Brand 2";font-weight:800;src:url(brand-sp.woff2) format("woff2");font-display:block}
+/* "MS Brand" is Unbounded, "MS Brand 2" is Sora; both SIL Open Font License 1.1, see brand-font-license.txt */
+.mc-lo b{font-weight:inherit}
+.k-lime{background:linear-gradient(160deg,#E4FF6B 0%,#B6F23A 50%,#86D21F 100%);color:#101A06!important}
+.k-lime .mc-det{background:rgba(255,255,255,.5);border-color:rgba(0,0,0,.06)}
+.k-lime .mc-lo{font-family:"MS Brand 2",Inter,system-ui,sans-serif;font-weight:800;letter-spacing:0}
+.k-lime .mc-lo b{font-family:"MS Brand",Inter,system-ui,sans-serif;font-weight:900;font-size:1.5em;letter-spacing:-.03em}
+html[data-card="lime"]{--acc1:#C9F86A;--acc2:#7FC21A}
+html[data-card="lime"] .sp-name,html[data-card="lime"] .sp-num,html[data-card="lime"] .sp-sign{color:#101A06}
+/* Lime theme */
+html[data-look="lime"]{--btn:#101A06;--btnink:#C6FF4A;--blue:#3B7300;--acc1:#C9F86A;--acc2:#7FC21A;
+  --bg:#F1F5E8;--sbg:#F1F5E8;--navbg:rgba(241,245,232,.86);--fade0:rgba(241,245,232,0);--fade1:rgba(241,245,232,.94)}
+html[data-look="lime"][data-theme="dark"]{--btn:#B6F23A;--btnink:#101A06;--blue:#B6F23A;--bg:#000000;--sbg:#1C1C1E;--navbg:rgba(0,0,0,.82);--fade0:rgba(0,0,0,0);--fade1:rgba(0,0,0,.94)}
+@media (prefers-color-scheme:dark){html[data-look="lime"][data-theme="auto"]{--btn:#B6F23A;--btnink:#101A06;--blue:#B6F23A;--bg:#000000;--sbg:#1C1C1E;--navbg:rgba(0,0,0,.82);--fade0:rgba(0,0,0,0);--fade1:rgba(0,0,0,.94)}}
+html[data-look="lime"] .tb-add{background:linear-gradient(160deg,#E4FF6B 0%,#B6F23A 50%,#86D21F 100%);color:#101A06}
+html[data-look="lime"] .tab[aria-current="page"]{background:#B6F23A;color:#101A06}
+html[data-look="lime"] .tg.on{background:#7FC21A}
+/* Lime opening animation */
+.sp-lime{display:none}
+html[data-splash="lime"] #spCard,html[data-splash="lime"] .sp-name{display:none}
+html[data-splash="lime"] #splash{background:linear-gradient(160deg,#E4FF6B 0%,#B6F23A 50%,#86D21F 100%)}
+html[data-splash="lime"] .sp-lime{display:flex;position:fixed;inset:0;flex-direction:column;align-items:center;justify-content:center;color:#101A06;padding-bottom:6vh}
+.sp-lime b{font-family:"MS Brand",Inter,sans-serif;font-weight:900;font-size:min(38.5vw,270px);line-height:.92;letter-spacing:-.03em;opacity:0}
+.sp-lime span{font-family:"MS Brand 2",Inter,sans-serif;font-weight:800;font-size:min(13.6vw,95px);line-height:1;letter-spacing:.005em;margin-top:.12em;opacity:0}
