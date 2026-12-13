@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -1681,6 +1681,7 @@ TABS.settings = () => {
       ${r('importer', 'importI', '#5856D6', 'Import from another app')}
       ${r('csv', 'table', '#34C759', 'Export CSV')}</div>` +
     groupLabel('About') + `<div class="list">
+      ${r('checkUpdate', 'refresh', '#007AFF', 'Check for updates')}
       <div class="row set">${setIcon('info', '#8E8E93')}<span class="row-b"><span class="row-t">Version</span><span class="row-s">${plural(countItems(S), 'expense')} \u00b7 ${plural(S.periods.length, 'period')} \u00b7 ${kb} KB</span></span><span class="row-v">${VERSION}</span></div>
       ${r('help', 'help', '#FF2D55', 'Help')}</div>` +
     `<button class="btn red mt2" data-act="erase">${ic('trash', 18, 2)}Erase all data</button>`;
@@ -3101,6 +3102,7 @@ function eraseAll() {
       S = blank();
       shadow = signatures(S);
       write();
+      safetyClear();
       ui.tab = 'home'; ui.stack = [];
       render(); window.scrollTo(0, 0);
       toast('All data erased', {
@@ -3367,6 +3369,13 @@ const A = {
   // settings
   cardColor() { go('cardColor'); },
   setCard(el) { S.settings.cardColor = el.dataset.c; persist(); refresh(); },
+  checkUpdate() {
+    checkUpdate().catch(e => {
+      updating = false;
+      try { localStorage.removeItem(UPD_KEY); } catch (x) { /* ignore */ }
+      console.error(e); closeAll(); toast('Something went wrong. Please try again.');
+    });
+  },
   splashPick() {
     const st = S.settings;
     const opt = ([k, title, sub]) => `<button class="row set" data-act="introPick" data-v="${k}"><span class="row-b"><span class="row-t">${title}</span><span class="row-s">${sub}</span></span><span class="ck"${st.intro === k ? '' : ' hidden'}>${ic('check', 18, 2.6)}</span></button>`;
@@ -3452,6 +3461,7 @@ const A = {
       onOk: () => {
         clearTimeout(ghTimer); ghDirty = false; ghCache = null;
         try { localStorage.removeItem(TOKKEY); } catch (e) { /* ignore */ }
+        safetyClear();
         S.settings.gh.lastError = '';
         write(); refresh(); toast('GitHub disconnected');
       }
@@ -3588,15 +3598,166 @@ function buildTabbar() {
   $('#tabbar').innerHTML = `<div class="tb-cap">${tab('home', 'Home', 'house')}${tab('periods', 'Periods', 'calendar')}${tab('insights', 'Insights', 'chart')}${tab('settings', 'Settings', 'sliders')}</div>
     <button class="tb-add" data-act="add" aria-label="Add expense">${ic('plus', 26, 2.4)}</button>`;
 }
-let swReg = null;
+let swReg = null, updating = false;
 function registerSW() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   let had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (had) toast('My Spending was updated.', { action: () => location.reload(), label: 'Reload', ms: 15000 });
+    if (had && !updating) toast('My Spending was updated.', { action: () => location.reload(), label: 'Reload', ms: 15000 });
     had = true;
   });
   navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
+}
+/* ---------------- app updates: Settings \u203a Check for updates ----------------
+ * One tap does everything: looks on GitHub for a newer version; if there is one, sends your latest data to GitHub
+ * (when sync is on), keeps a safety copy of your data and your GitHub key on this phone, downloads the new version
+ * and restarts. Updating never deletes data; after the restart the app checks that everything is still here, and
+ * puts back anything missing by itself, from the safety copy or from GitHub, without asking for the key. */
+const UPD_KEY = 'myspending.update.v1';
+const verParts = v => String(v).split('.').map(n => parseInt(n, 10) || 0);
+function newerVersion(a, b) {
+  const x = verParts(a), y = verParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+// the version on GitHub right now (a unique address skips any older copy kept along the way)
+async function latestVersion() {
+  const r = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const m = (await r.text()).match(/const VERSION = '([\d.]+)'/);
+  if (!m) throw new Error('no version');
+  return m[1];
+}
+// the version the offline copy on this phone is running
+function swVersion(w) {
+  return new Promise(res => {
+    if (!w) { res(''); return; }
+    const ch = new MessageChannel(), t = setTimeout(() => res(''), 1500);
+    ch.port1.onmessage = e => { clearTimeout(t); res(String(e.data || '')); };
+    try { w.postMessage('version', [ch.port2]); } catch (e) { clearTimeout(t); res(''); }
+  });
+}
+// safety copy, kept apart from the app's normal storage, on this phone only
+function safetyDB(mode, fn) {
+  return new Promise((resolve, reject) => {
+    let open;
+    try { open = indexedDB.open('myspending-safety', 1); } catch (e) { reject(e); return; }
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      let tx, req;
+      try { tx = db.transaction('kv', mode); req = fn(tx.objectStore('kv')); } catch (e) { db.close(); reject(e); return; }
+      tx.oncomplete = () => { db.close(); resolve(req ? req.result : undefined); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+const safetySave = rec => safetyDB('readwrite', st => st.put(rec, 'last'));
+const safetyLoad = () => safetyDB('readonly', st => st.get('last'));
+// erasing your data or disconnecting GitHub removes the safety copy too
+function safetyClear() { try { indexedDB.deleteDatabase('myspending-safety'); } catch (e) { /* ignore */ } }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function checkUpdate() {
+  if (updating) { toast('Updating\u2026 please wait.'); return; }
+  const entry = openSheet(`${head('Check for updates', `You have version ${VERSION}.`)}<div class="list upd-steps"></div><div class="sh-acts upd-acts"></div>`, { kind: 'update' });
+  const steps = $('.upd-steps', entry.el), acts = $('.upd-acts', entry.el), msg = $('.sh-head p', entry.el);
+  const say = t => { if (msg) msg.textContent = t; };
+  const finish = t => { say(t); acts.innerHTML = '<button class="btn" data-act="close">OK</button>'; };
+  const step = t => {
+    steps.insertAdjacentHTML('beforeend', `<div class="row set upd-step"><span class="upd-ic"><span class="spinner sm"></span></span><span class="row-b"><span class="row-t">${esc(t)}</span><span class="row-s"></span></span></div>`);
+    const row = steps.lastElementChild;
+    return (ok, note = '') => {
+      $('.upd-ic', row).innerHTML = ok === true ? `<span class="upd-ok">${ic('check', 15, 3)}</span>` : ok === false ? `<span class="upd-no">${ic('x', 14, 3)}</span>` : '<span class="upd-skip">\u2013</span>';
+      $('.row-s', row).textContent = note;
+    };
+  };
+  say('Looking for a new version on GitHub\u2026');
+  steps.classList.add('wait');
+  let latest;
+  try { latest = await latestVersion(); }
+  catch (e) {
+    steps.classList.remove('wait');
+    finish(navigator.onLine === false ? 'You\u2019re offline. Connect to the internet and try again.' : 'Couldn\u2019t reach GitHub. Try again in a moment.');
+    return;
+  }
+  steps.classList.remove('wait');
+  if (!entry.alive) return;
+  if (!newerVersion(latest, VERSION)) { finish(`You have the latest version (${VERSION}).`); return; }
+  updating = true;
+  const stop = t => { updating = false; try { localStorage.removeItem(UPD_KEY); } catch (e) { /* ignore */ } finish(t); };
+  say(`Updating to version ${latest}\u2026`);
+  // 1. your latest data to GitHub (this also brings in changes from your other devices)
+  let done = step('Backup to GitHub');
+  if (ghConnected()) {
+    const ok = await ghSync().catch(() => false);
+    done(!!ok, ok ? 'Up to date' : 'Couldn\u2019t reach GitHub. Your data is still on this phone.');
+  } else done(null, 'GitHub sync is off');
+  // 2. safety copy on this phone
+  done = step('Safety copy on this phone');
+  const flag = { from: VERSION, to: latest, at: Date.now(), items: countItems(S), periods: S.periods.length, safeAt: 0 };
+  try {
+    write();
+    const at = Date.now();
+    await safetySave({ at, version: VERSION, data: localStorage.getItem(KEY) || '', token: ghToken() });
+    flag.safeAt = at;
+    done(true, plural(flag.items, 'expense') + ' kept safe');
+  } catch (e) { done(false, 'Couldn\u2019t make one. Your data stays where it is.'); }
+  // 3. download the new version, then restart
+  done = step(`Downloading version ${latest}`);
+  try { localStorage.setItem(UPD_KEY, JSON.stringify(flag)); } catch (e) { /* ignore */ }
+  const restart = async () => {
+    done(true); step('Restarting'); await sleep(400);
+    try { history.scrollRestoration = 'manual'; } catch (e) { /* ignore */ }   // the new version opens at the top
+    window.scrollTo(0, 0);
+    location.reload();
+  };
+  const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+  const reg = sw ? await sw.getRegistration().catch(() => null) : null;
+  if (!reg) { await restart(); return; }
+  const swapped = new Promise(res => sw.addEventListener('controllerchange', () => res(true), { once: true }));
+  try { await reg.update(); } catch (e) { /* checked below */ }
+  let nw = reg.installing || reg.waiting;
+  if (!nw) {
+    // already downloaded (the phone can fetch a new version by itself when the app opens)
+    if (await swVersion(reg.active) === latest) { await restart(); return; }
+    if (await Promise.race([swapped, sleep(1500).then(() => false)])) { await restart(); return; }
+    nw = reg.installing || reg.waiting;
+  }
+  if (!nw) { done(false, 'Not ready yet'); stop(`GitHub is still publishing version ${latest}. Try again in a few minutes.`); return; }
+  const failed = new Promise(res => nw.addEventListener('statechange', () => { if (nw.state === 'redundant') res(false); }));
+  if (!await Promise.race([swapped, failed, sleep(120000).then(() => false)])) {
+    done(false, 'The download didn\u2019t finish');
+    stop('Nothing was changed. Check your internet connection and try again.');
+    return;
+  }
+  await restart();
+}
+// after an update: make sure everything is still here; put back anything missing by itself
+async function afterUpdate() {
+  let u = null;
+  try { u = JSON.parse(localStorage.getItem(UPD_KEY) || 'null'); localStorage.removeItem(UPD_KEY); } catch (e) { u = null; }
+  if (!u || typeof u !== 'object') return;
+  const missing = () => countItems(S) < (u.items || 0) || S.periods.length < (u.periods || 0);
+  const more = (a, b) => countItems(a) >= countItems(b) && a.periods.length >= b.periods.length && (countItems(a) > countItems(b) || a.periods.length > b.periods.length);
+  let rec = null, from = '';
+  try { rec = await safetyLoad(); } catch (e) { rec = null; }
+  if (!rec || !u.safeAt || rec.at !== u.safeAt) rec = null;   // only the copy made for this update
+  if (rec && rec.token && !ghToken()) { try { localStorage.setItem(TOKKEY, rec.token); } catch (e) { /* ignore */ } }
+  if (missing() && rec && rec.data) {
+    try {
+      const back = normalize(JSON.parse(rec.data));
+      if (more(back, S)) { S = back; shadow = signatures(S); write(); from = 'the safety copy'; }
+    } catch (e) { /* unreadable: try GitHub below */ }
+  }
+  if (missing() && ghConnected()) { if (await ghSync().catch(() => false) && !missing()) from = 'GitHub'; }
+  if (from) { closeAll(); ui.tab = 'home'; ui.stack = []; render(); }
+  const first = newerVersion(u.to, VERSION) ? `The update to version ${u.to} didn\u2019t finish. Try again in a few minutes.` : `Updated to version ${VERSION}.`;
+  const text = missing() ? `${first} Some expenses are missing. Open Settings \u203a GitHub sync to get them back.`
+    : first + (from ? ` Your data was put back from ${from}.` : ' Your data is safe.');
+  // shown once the opening animation is over
+  const show = () => { if (splashOn) setTimeout(show, 250); else toast(text, { ms: missing() ? 12000 : 6000 }); };
+  show();
 }
 /* ---------------- opening animation ----------------
  * Shown on a fresh start only (a new page load of the Home Screen app), never when you come back to it. */
@@ -3807,12 +3968,13 @@ function boot() {
   }
   registerSW();
   playSplash();
+  afterUpdate();
 }
 // for automated tests only
 window.__ms = {
   get state() { return S; }, set state(v) { S = normalize(v); shadow = signatures(S); write(); render(); },
   render, refresh, version: VERSION, A, go, openAdd, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
-  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, mergeStates, persistNow() { persist(); refresh(); }
+  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, mergeStates, persistNow() { persist(); refresh(); }
 };
 boot();
 })();

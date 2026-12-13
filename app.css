@@ -702,3 +702,14 @@ html[data-splash="receipt"] .sp-rcpt{display:block;position:fixed;left:50%;botto
 /* no scroll bars anywhere (pages still scroll as usual) */
 html,body,*{scrollbar-width:none}
 ::-webkit-scrollbar{display:none;width:0;height:0}
+
+/* Check for updates */
+.upd-steps .upd-step{min-height:54px}
+.upd-ic{width:30px;height:30px;flex:none;display:flex;align-items:center;justify-content:center;margin-right:12px}
+.spinner.sm{width:20px;height:20px;margin:0;border-width:2.5px}
+.upd-ok{width:24px;height:24px;border-radius:50%;background:#34C759;color:#fff;display:flex;align-items:center;justify-content:center}
+.upd-no{width:24px;height:24px;border-radius:50%;background:#FF9500;color:#fff;display:flex;align-items:center;justify-content:center}
+.upd-skip{width:24px;height:24px;border-radius:50%;background:var(--fill);color:var(--mut);display:flex;align-items:center;justify-content:center;font-weight:700}
+.upd-steps:empty{display:none}
+.upd-steps.wait:empty{display:block;background:none;box-shadow:none;height:58px;position:relative}
+.upd-steps.wait:empty::after{content:"";position:absolute;left:50%;top:14px;width:30px;height:30px;margin-left:-15px;border-radius:50%;border:3px solid var(--fill);border-top-color:var(--ink);animation:spin .8s linear infinite}

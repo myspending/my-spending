@@ -1,5 +1,5 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',
@@ -20,7 +20,9 @@ const FILES = [
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE)
-      .then(cache => cache.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+      // each file is fetched with this version in its address, so no older copy kept along the way can slip in
+      .then(cache => Promise.all(FILES.map(f => fetch(new Request(f + (f.includes('?') ? '&' : '?') + 'v=' + VERSION, { cache: 'reload' }))
+        .then(res => { if (!res.ok) throw new Error('Could not download ' + f); return cache.put(f, res); }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -33,11 +35,17 @@ self.addEventListener('activate', event => {
   );
 });
 
+// the app asks which version is running here
+self.addEventListener('message', event => {
+  if (event.data === 'version' && event.ports && event.ports[0]) event.ports[0].postMessage(VERSION);
+});
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/sw.js')) return;   // update checks always go to GitHub, never to a saved copy
   if (req.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE)
