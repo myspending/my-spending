@@ -642,8 +642,8 @@ html[data-splash="count"] #splash.go .sp-num{animation:spNumIn .45s cubic-bezier
 .sp-num b{font-size:clamp(46px,13.5vw,84px);font-weight:700;letter-spacing:-.035em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sp-num small{font-size:17px;font-weight:600;opacity:.8;margin-left:6px}
 /* wallet: your card flips in over a dark background, a light passes over it, then it slides into its place on Home */
-html[data-splash="wallet"] .sp-name{display:none}
-html[data-splash="wallet"] #spCard::after{content:'';position:absolute;inset:0;z-index:1;background:rgba(0,0,0,.52)}
+html[data-splash^="wallet"] .sp-name{display:none}
+html[data-splash^="wallet"] #spCard::after{content:'';position:absolute;inset:0;z-index:1;background:rgba(0,0,0,.52)}
 .sp-wcard{position:fixed!important;margin:0!important;z-index:3;opacity:0;box-shadow:0 34px 60px -24px rgba(0,0,0,.65)!important;transition:none!important}
 .mc>.sp-shine{position:absolute;top:-30%;bottom:-30%;left:0;width:45%;z-index:2;pointer-events:none;
   background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.38),rgba(255,255,255,0));transform:translateX(-160%) skewX(-18deg)}
@@ -672,6 +672,16 @@ html[data-card="gold"] .sp-sign{color:#3A2A0A}
 .sp-door{position:fixed;inset:0;z-index:5;overflow:hidden;transform:translateZ(0)}
 .sp-door.top{clip-path:inset(0 0 50% 0)}
 .sp-door.bot{clip-path:inset(50% 0 0 0)}
+/* wallet + signature: the name is signed on the card itself; the card's details wait until it lands */
+.sp-wcard.signing>.mc-lo,.sp-wcard.signing>.mc-cp,.sp-wcard.signing>.mc-tl,.sp-wcard.signing>.mc-tn,.sp-wcard.signing>.mc-det{opacity:0}
+.mc>.sp-csign{left:52%;top:68%;z-index:2;transform:translate(-50%,-50%);width:max-content;text-align:center;pointer-events:none;line-height:1}
+.sp-csign .sp-sig{font-size:1em}
+.sp-csign .sp-flourish{width:88%;margin-top:-.16em}
+.sp-csign .sp-flourish path{stroke-width:2.2}
+.sp-csign .sp-nib{width:7px;height:7px;margin:-3.5px 0 0 -3.5px;box-shadow:0 0 12px 4px rgba(255,255,255,.75)}
+.sp-csign.go .sp-sig{animation:spSig var(--sw,900ms) cubic-bezier(.4,.1,.6,.95) var(--sd,0ms) forwards}
+.sp-csign.go .sp-nib{animation:spNib var(--sw,900ms) cubic-bezier(.4,.1,.6,.95) var(--sd,0ms) forwards}
+.sp-csign.go .sp-flourish path{animation:spFlo var(--fw,400ms) cubic-bezier(.3,.6,.4,1) calc(var(--sd,0ms) + var(--sw,900ms)) forwards}
 @keyframes spSig{to{clip-path:inset(-30% -12% -30% -12%)}}
 @keyframes spNib{0%{left:4%;top:60%;opacity:1}14%{top:34%}28%{top:64%}42%{top:40%}56%{top:62%}70%{top:36%}86%{top:58%;opacity:1}100%{left:97%;top:48%;opacity:0}}
 @keyframes spFlo{to{stroke-dashoffset:0}}
@@ -710,6 +720,19 @@ html,body,*{scrollbar-width:none}
 .upd-ok{width:24px;height:24px;border-radius:50%;background:#34C759;color:#fff;display:flex;align-items:center;justify-content:center}
 .upd-no{width:24px;height:24px;border-radius:50%;background:#FF9500;color:#fff;display:flex;align-items:center;justify-content:center}
 .upd-skip{width:24px;height:24px;border-radius:50%;background:var(--fill);color:var(--mut);display:flex;align-items:center;justify-content:center;font-weight:700}
-.upd-steps:empty{display:none}
-.upd-steps.wait:empty{display:block;background:none;box-shadow:none;height:58px;position:relative}
-.upd-steps.wait:empty::after{content:"";position:absolute;left:50%;top:14px;width:30px;height:30px;margin-left:-15px;border-radius:50%;border:3px solid var(--fill);border-top-color:var(--ink);animation:spin .8s linear infinite}
+.upd{text-align:center;padding:18px 8px 6px}
+.upd h2{font-size:21px;font-weight:700;letter-spacing:-.015em;line-height:1.25}
+.upd-sub{font-size:15px;color:var(--mut);margin-top:6px;line-height:1.4}
+.upd-big{width:64px;height:64px;border-radius:50%;margin:4px auto 14px;display:flex;align-items:center;justify-content:center;color:#fff}
+.upd-big.ok{background:linear-gradient(180deg,#4CD964,#28B14C);box-shadow:0 10px 24px -10px rgba(40,177,76,.7)}
+.upd-big.new{background:linear-gradient(180deg,#3B9BFF,#0A6CFF);box-shadow:0 10px 24px -10px rgba(10,108,255,.7)}
+.upd-big.warn{background:linear-gradient(180deg,#FFB340,#FF8A00);box-shadow:0 10px 24px -10px rgba(255,138,0,.7)}
+.upd-big.wait .spinner{margin:0;width:38px;height:38px;border-width:3.5px}
+.upd-big.ok svg{animation:updPop .42s cubic-bezier(.2,.9,.3,1.35) both}
+@keyframes updPop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+.upd-new{background:var(--scard);border-radius:14px;padding:13px 16px 12px;margin-top:16px;text-align:left}
+.upd-new b{display:block;font-size:15px;font-weight:700;margin-bottom:6px}
+.upd-new ul{margin:0;padding-left:18px}
+.upd-new li{font-size:14.5px;line-height:1.38;color:var(--sec);margin:3px 0}
+.upd-note{font-size:13.5px;color:var(--mut);text-align:center;line-height:1.4;margin:14px 6px 0}
+.upd+.upd-steps{margin-top:12px}

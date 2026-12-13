@@ -1,5 +1,8 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.2.1';
+const VERSION = '2.2.2';
+// shown in the app by Check for updates: the day this version was made (filled in by the build) and what is new
+const RELEASED = '2026-12-13';
+const NOTES = 'New opening animation: Wallet + Signature. Choose it in Settings > Opening animation.|Check for updates now tells you clearly when you are up to date, or shows the new version with its date and what is new, and asks before updating.';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',

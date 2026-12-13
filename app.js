@@ -4,7 +4,9 @@
 (() => {
 'use strict';
 
-const VERSION = '2.2.1';
+const VERSION = '2.2.2';
+const RELEASED = '2026-12-13';   // the day this version was made (filled in by the build)
+const NOTES = 'New opening animation: Wallet + Signature. Choose it in Settings > Opening animation.|Check for updates now tells you clearly when you are up to date, or shows the new version with its date and what is new, and asks before updating.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -336,7 +338,7 @@ function normSettings(st) {
   d.changedAt = num(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
-  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'card', 'off'].includes(st.intro)) d.intro = st.intro;
+  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'off'].includes(st.intro)) d.intro = st.intro;
   if (num(st.introSec) >= 1 && num(st.introSec) <= 5) d.introSec = Math.round(num(st.introSec) * 2) / 2;
   d.hideCats = !!st.hideCats;
   if (okCode(st.mainCurrency)) d.mainCurrency = st.mainCurrency;
@@ -726,7 +728,7 @@ function applyTheme() {
   root.dataset.card = st.cardColor;
   const dark = isDark();
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', splashOn ? (CARD_HEX[st.cardColor] || CARD_HEX.sapphire)[root.getAttribute('data-splash') === 'wallet' ? 2 : 1] : dark ? '#000000' : '#F2F2F7');
+  if (meta) meta.setAttribute('content', splashOn ? (CARD_HEX[st.cardColor] || CARD_HEX.sapphire)[/^wallet/.test(root.getAttribute('data-splash') || '') ? 2 : 1] : dark ? '#000000' : '#F2F2F7');
   const cs = $('meta[name="color-scheme"]');
   if (cs) cs.setAttribute('content', st.appearance === 'auto' ? 'light dark' : st.appearance);
 }
@@ -3369,13 +3371,8 @@ const A = {
   // settings
   cardColor() { go('cardColor'); },
   setCard(el) { S.settings.cardColor = el.dataset.c; persist(); refresh(); },
-  checkUpdate() {
-    checkUpdate().catch(e => {
-      updating = false;
-      try { localStorage.removeItem(UPD_KEY); } catch (x) { /* ignore */ }
-      console.error(e); closeAll(); toast('Something went wrong. Please try again.');
-    });
-  },
+  checkUpdate() { checkUpdate().catch(updError); },
+  updateNow() { runUpdate().catch(updError); },
   splashPick() {
     const st = S.settings;
     const opt = ([k, title, sub]) => `<button class="row set" data-act="introPick" data-v="${k}"><span class="row-b"><span class="row-t">${title}</span><span class="row-s">${sub}</span></span><span class="ck"${st.intro === k ? '' : ' hidden'}>${ic('check', 18, 2.6)}</span></button>`;
@@ -3599,6 +3596,11 @@ function buildTabbar() {
     <button class="tb-add" data-act="add" aria-label="Add expense">${ic('plus', 26, 2.4)}</button>`;
 }
 let swReg = null, updating = false;
+function updError(e) {
+  updating = false;
+  try { localStorage.removeItem(UPD_KEY); } catch (x) { /* ignore */ }
+  console.error(e); closeAll(); toast('Something went wrong. Please try again.');
+}
 function registerSW() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   let had = !!navigator.serviceWorker.controller;
@@ -3609,10 +3611,11 @@ function registerSW() {
   navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
 }
 /* ---------------- app updates: Settings \u203a Check for updates ----------------
- * One tap does everything: looks on GitHub for a newer version; if there is one, sends your latest data to GitHub
- * (when sync is on), keeps a safety copy of your data and your GitHub key on this phone, downloads the new version
- * and restarts. Updating never deletes data; after the restart the app checks that everything is still here, and
- * puts back anything missing by itself, from the safety copy or from GitHub, without asking for the key. */
+ * Tap: looks on GitHub for a newer version and says clearly what it found: "You\u2019re up to date", or "Update available"
+ * with its date and what\u2019s new. The update starts only after you tap Update now. Then your latest data goes to GitHub
+ * (when sync is on), a safety copy of your data and your GitHub key is kept on this phone, the new version is
+ * downloaded and the app restarts. Updating never deletes data; after the restart the app checks that everything is
+ * still here and puts back anything missing by itself, from the safety copy or from GitHub, without asking for the key. */
 const UPD_KEY = 'myspending.update.v1';
 const verParts = v => String(v).split('.').map(n => parseInt(n, 10) || 0);
 function newerVersion(a, b) {
@@ -3620,14 +3623,19 @@ function newerVersion(a, b) {
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
   return false;
 }
-// the version on GitHub right now (a unique address skips any older copy kept along the way)
-async function latestVersion() {
+const relDate = s => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s || ''); return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}, ${m[1]}` : ''; };
+const verLine = (v, d) => `Version ${esc(v)}${relDate(d) ? ' \u00b7 ' + relDate(d) : ''}`;
+const noteList = t => String(t || '').split('|').map(x => x.trim().replace(/ > /g, ' \u203a ')).filter(Boolean);
+// the version on GitHub right now, its date and what's new (a unique address skips any older copy kept along the way)
+async function latestInfo() {
   const r = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const m = (await r.text()).match(/const VERSION = '([\d.]+)'/);
-  if (!m) throw new Error('no version');
-  return m[1];
+  const t = await r.text(), v = t.match(/const VERSION = '([\d.]+)'/);
+  if (!v) throw new Error('no version');
+  const d = t.match(/const RELEASED = '([\d-]*)'/), n = t.match(/const NOTES = '([^']*)'/);
+  return { version: v[1], date: d ? d[1] : '', notes: noteList(n && n[1]) };
 }
+const latestVersion = async () => (await latestInfo()).version;
 // the version the offline copy on this phone is running
 function swVersion(w) {
   return new Promise(res => {
@@ -3658,12 +3666,47 @@ const safetyLoad = () => safetyDB('readonly', st => st.get('last'));
 // erasing your data or disconnecting GitHub removes the safety copy too
 function safetyClear() { try { indexedDB.deleteDatabase('myspending-safety'); } catch (e) { /* ignore */ } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// the update sheet says one clear thing at a time: a big icon, a title, a line under it, then the rest
+const UPD_IC = {
+  wait: '<span class="upd-big wait"><span class="spinner"></span></span>',
+  ok: `<span class="upd-big ok">${ic('check', 34, 3)}</span>`,
+  new: `<span class="upd-big new">${ic('download', 30, 2.4)}</span>`,
+  warn: `<span class="upd-big warn">${ic('info', 32, 2.4)}</span>`,
+};
+const updView = (icon, title, sub, rest = '') => `${grab}<div class="upd">${UPD_IC[icon]}<h2>${title}</h2>${sub ? `<p class="upd-sub">${sub}</p>` : ''}</div>${rest}`;
+const updOK = '<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>';
+const whatsNew = notes => notes && notes.length ? `<div class="upd-new"><b>What\u2019s new</b><ul>${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>` : '';
+let updOffer = null;   // what Update now installs
 async function checkUpdate() {
   if (updating) { toast('Updating\u2026 please wait.'); return; }
-  const entry = openSheet(`${head('Check for updates', `You have version ${VERSION}.`)}<div class="list upd-steps"></div><div class="sh-acts upd-acts"></div>`, { kind: 'update' });
-  const steps = $('.upd-steps', entry.el), acts = $('.upd-acts', entry.el), msg = $('.sh-head p', entry.el);
-  const say = t => { if (msg) msg.textContent = t; };
-  const finish = t => { say(t); acts.innerHTML = '<button class="btn" data-act="close">OK</button>'; };
+  const entry = openSheet(updView('wait', 'Checking for updates\u2026', `You have version ${esc(VERSION)}`), { kind: 'update' });
+  const show = (...a) => { if (entry.alive) entry.el.innerHTML = updView(...a); };
+  const t0 = Date.now();
+  let info;
+  try { info = await latestInfo(); }
+  catch (e) {
+    show('warn', 'Can\u2019t check right now', navigator.onLine === false ? 'You\u2019re offline. Connect to the internet and try again.' : 'Couldn\u2019t reach GitHub. Try again in a moment.', updOK);
+    return;
+  }
+  await sleep(Math.max(0, 700 - (Date.now() - t0)));   // long enough to see that it really checked
+  if (!entry.alive) return;
+  if (!newerVersion(info.version, VERSION)) {
+    show('ok', 'You\u2019re up to date', `My Spending ${verLine(VERSION, RELEASED).replace('Version ', '')}`, updOK);
+    return;
+  }
+  updOffer = { entry, info };
+  show('new', 'Update available', verLine(info.version, info.date), whatsNew(info.notes)
+    + `<p class="upd-note">Your data stays on this ${deviceName()}. Before updating, ${ghConnected() ? 'it\u2019s saved to GitHub and ' : ''}a safety copy is kept.</p>`
+    + '<div class="sh-acts"><button class="btn" data-act="updateNow">Update now</button><button class="btn plain" data-act="close">Not now</button></div>');
+}
+async function runUpdate() {
+  const offer = updOffer;
+  updOffer = null;
+  if (!offer || updating || !offer.entry.alive) return;
+  const { entry, info } = offer, latest = info.version;
+  updating = true;
+  entry.el.innerHTML = `${grab}<div class="upd"><h2>Updating to ${esc(latest)}\u2026</h2><p class="upd-sub">Keep the app open. It restarts by itself.</p></div><div class="list upd-steps"></div>`;
+  const steps = $('.upd-steps', entry.el);
   const step = t => {
     steps.insertAdjacentHTML('beforeend', `<div class="row set upd-step"><span class="upd-ic"><span class="spinner sm"></span></span><span class="row-b"><span class="row-t">${esc(t)}</span><span class="row-s"></span></span></div>`);
     const row = steps.lastElementChild;
@@ -3672,21 +3715,12 @@ async function checkUpdate() {
       $('.row-s', row).textContent = note;
     };
   };
-  say('Looking for a new version on GitHub\u2026');
-  steps.classList.add('wait');
-  let latest;
-  try { latest = await latestVersion(); }
-  catch (e) {
-    steps.classList.remove('wait');
-    finish(navigator.onLine === false ? 'You\u2019re offline. Connect to the internet and try again.' : 'Couldn\u2019t reach GitHub. Try again in a moment.');
-    return;
-  }
-  steps.classList.remove('wait');
-  if (!entry.alive) return;
-  if (!newerVersion(latest, VERSION)) { finish(`You have the latest version (${VERSION}).`); return; }
-  updating = true;
-  const stop = t => { updating = false; try { localStorage.removeItem(UPD_KEY); } catch (e) { /* ignore */ } finish(t); };
-  say(`Updating to version ${latest}\u2026`);
+  const stop = async (title, sub) => {
+    updating = false;
+    try { localStorage.removeItem(UPD_KEY); } catch (e) { /* ignore */ }
+    await sleep(700);
+    if (entry.alive) entry.el.innerHTML = updView('warn', title, sub, updOK);
+  };
   // 1. your latest data to GitHub (this also brings in changes from your other devices)
   let done = step('Backup to GitHub');
   if (ghConnected()) {
@@ -3724,16 +3758,16 @@ async function checkUpdate() {
     if (await Promise.race([swapped, sleep(1500).then(() => false)])) { await restart(); return; }
     nw = reg.installing || reg.waiting;
   }
-  if (!nw) { done(false, 'Not ready yet'); stop(`GitHub is still publishing version ${latest}. Try again in a few minutes.`); return; }
+  if (!nw) { done(false, 'Not ready yet'); await stop('Almost ready', `GitHub is still publishing version ${esc(latest)}. Try again in a few minutes.`); return; }
   const failed = new Promise(res => nw.addEventListener('statechange', () => { if (nw.state === 'redundant') res(false); }));
   if (!await Promise.race([swapped, failed, sleep(120000).then(() => false)])) {
     done(false, 'The download didn\u2019t finish');
-    stop('Nothing was changed. Check your internet connection and try again.');
+    await stop('Update didn\u2019t finish', 'Nothing was changed. Check your internet connection and try again.');
     return;
   }
   await restart();
 }
-// after an update: make sure everything is still here; put back anything missing by itself
+// after an update: make sure everything is still here; put back anything missing by itself, then say clearly how it went
 async function afterUpdate() {
   let u = null;
   try { u = JSON.parse(localStorage.getItem(UPD_KEY) || 'null'); localStorage.removeItem(UPD_KEY); } catch (e) { u = null; }
@@ -3752,11 +3786,14 @@ async function afterUpdate() {
   }
   if (missing() && ghConnected()) { if (await ghSync().catch(() => false) && !missing()) from = 'GitHub'; }
   if (from) { closeAll(); ui.tab = 'home'; ui.stack = []; render(); }
-  const first = newerVersion(u.to, VERSION) ? `The update to version ${u.to} didn\u2019t finish. Try again in a few minutes.` : `Updated to version ${VERSION}.`;
-  const text = missing() ? `${first} Some expenses are missing. Open Settings \u203a GitHub sync to get them back.`
-    : first + (from ? ` Your data was put back from ${from}.` : ' Your data is safe.');
+  const reached = !newerVersion(u.to, VERSION), lost = missing();
+  const view = updView(reached && !lost ? 'ok' : 'warn', reached ? `Updated to ${esc(VERSION)}` : 'Update didn\u2019t finish',
+    lost ? 'Some expenses are missing. Open Settings \u203a Backup and sync to get them back from GitHub.'
+      : reached ? `${from ? 'Your data was put back from ' + from : 'Your data is safe'} \u00b7 ${plural(countItems(S), 'expense')}`
+        : `You still have version ${esc(VERSION)}. Your data is safe. Try again in a few minutes.`,
+    (reached && !lost ? whatsNew(noteList(NOTES)) : '') + updOK);
   // shown once the opening animation is over
-  const show = () => { if (splashOn) setTimeout(show, 250); else toast(text, { ms: missing() ? 12000 : 6000 }); };
+  const show = () => { if (splashOn) setTimeout(show, 250); else openSheet(view, { kind: 'update' }); };
   show();
 }
 /* ---------------- opening animation ----------------
@@ -3767,6 +3804,7 @@ const INTROS = [
   ['receipt', 'Receipt', 'A receipt prints this period\u2019s total, then tears off'],
   ['count', 'Count up', 'This period\u2019s total counts up'],
   ['wallet', 'Wallet', 'Your card flips in and slides into place'],
+  ['walletsign', 'Wallet + Signature', 'Your card flips in, the name is signed on it by hand, then it slides into place'],
   ['card', 'Card', 'The screen shrinks into your card'],
 ];
 const secStr = n => (n % 1 ? n.toFixed(1) : String(n)) + ' s';
@@ -3777,7 +3815,7 @@ function playSplash() {
   const el = $('#splash');
   if (!el) return;
   if (!splashOn) { el.remove(); return; }
-  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, card: introCard }[document.documentElement.getAttribute('data-splash')] || introWriting;
+  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, walletsign: introWalletSign, card: introCard }[document.documentElement.getAttribute('data-splash')] || introWriting;
   const D = Math.round((S ? S.settings.introSec : 1.5) * 1000);
   const done = () => { el.remove(); document.documentElement.classList.remove('app-open'); splashOn = false; applyTheme(); };
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -3876,8 +3914,8 @@ function introCount(el, D, done) {
     el.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.08)' }], { duration: E, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).onfinish = done;
   }, D - E);
 }
-// wallet: your card flips in, a light passes over it, then it slides into its place on Home
-function introWallet(el, D, done) {
+// your card, as it is on Home, in the middle of the screen (Wallet and Wallet + Signature)
+function walletCard(el) {
   const target = $('#view .mc'), t = target && target.getBoundingClientRect();
   const W = innerWidth, H = innerHeight, cw = t ? t.width : Math.min(W - 32, 360), ch = t ? t.height : 220;
   let card;
@@ -3893,22 +3931,61 @@ function introWallet(el, D, done) {
   const x = (W - cw) / 2, y = (H - ch) / 2 - 12;
   Object.assign(card.style, { left: x + 'px', top: y + 'px', width: cw + 'px', height: ch + 'px' });
   el.appendChild(card);
+  return { card, t, x, y, cw, ch };
+}
+const FLIP_IN = [{ transform: 'perspective(1200px) rotateY(-100deg) scale(.86)', opacity: 0 },
+  { transform: 'perspective(1200px) rotateY(10deg) scale(1.02)', opacity: 1, offset: .72 },
+  { transform: 'perspective(1200px) rotateY(0deg) scale(1)', opacity: 1 }];
+const shineOver = (card, duration, delay) => card.querySelector('.sp-shine').animate(
+  [{ transform: 'translateX(-160%) skewX(-18deg)' }, { transform: 'translateX(300%) skewX(-18deg)' }], { duration, delay, easing: 'ease-in-out', fill: 'forwards' });
+// the card slides into its place on Home while the background fades, then the rest fades
+function walletLand(el, w, Y, done) {
+  barBack();
+  const back = $('#spCard'), { card, t, x, y } = w;
+  if (back) back.animate([{ opacity: 1 }, { opacity: 0 }], { duration: Y, easing: 'ease-out', fill: 'forwards' });
+  const end = t ? [{ transform: 'translate(0px, 0px)', opacity: 1 }, { transform: `translate(${t.left - x}px, ${t.top - y}px)`, opacity: 1 }]
+    : [{ transform: 'translateY(0) scale(1)', opacity: 1 }, { transform: 'translateY(-50px) scale(.92)', opacity: 0 }];
+  card.animate(end, { duration: Y, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' }).onfinish = () => {
+    el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'forwards' }).onfinish = done;
+  };
+}
+// wallet: your card flips in, a light passes over it, then it slides into its place on Home
+function introWallet(el, D, done) {
+  const w = walletCard(el);
   const F = Math.min(1100, Math.max(450, D * 0.3)), Y = Math.min(800, Math.max(480, D * 0.25)), hold = Math.max(0, D - F - Y - 140);
-  card.animate([{ transform: 'perspective(1200px) rotateY(-100deg) scale(.86)', opacity: 0 },
-    { transform: 'perspective(1200px) rotateY(10deg) scale(1.02)', opacity: 1, offset: .72 },
-    { transform: 'perspective(1200px) rotateY(0deg) scale(1)', opacity: 1 }], { duration: F, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
-  card.querySelector('.sp-shine').animate([{ transform: 'translateX(-160%) skewX(-18deg)' }, { transform: 'translateX(300%) skewX(-18deg)' }],
-    { duration: Math.max(520, hold + F * 0.35), delay: F * 0.65, easing: 'ease-in-out', fill: 'forwards' });
+  w.card.animate(FLIP_IN, { duration: F, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+  shineOver(w.card, Math.max(520, hold + F * 0.35), F * 0.65);
+  setTimeout(() => walletLand(el, w, Y, done), F + hold);
+}
+// wallet + signature: your card flips in, "My Spending" is signed on it by hand with a glowing pen and underlined
+// with a flourish, a light passes, then the card slides into its place on Home as the signature turns into the card's name
+const CARD_INFO = '.mc-lo,.mc-cp,.mc-tl,.mc-tn,.mc-det';
+function introWalletSign(el, D, done) {
+  const w = walletCard(el), { card, cw } = w;
+  card.classList.add('signing');
+  card.insertAdjacentHTML('beforeend', '<span class="sp-csign"><span class="sp-sig">My Spending</span><svg class="sp-flourish" viewBox="0 0 300 44" aria-hidden="true">'
+    + '<path pathLength="1" d="M8 30 C 64 44, 132 40, 178 26 S 262 6, 292 16"/></svg><span class="sp-nib"></span></span>');
+  const sign = card.querySelector('.sp-csign');
+  sign.style.fontSize = Math.round(Math.min(cw * 0.13, 54)) + 'px';   // fits under the chip
+  const F = Math.min(950, Math.max(380, D * 0.24)), Y = Math.min(750, Math.max(460, D * 0.22));
+  const start = Math.round(F * 0.6), body = Math.max(380, D - start - Y - 90);   // writing starts as the card turns to face you
+  const sw = Math.round(body * 0.7), fw = Math.round(body * 0.24);
+  sign.style.setProperty('--sd', start + 'ms'); sign.style.setProperty('--sw', sw + 'ms'); sign.style.setProperty('--fw', fw + 'ms');
+  card.animate(FLIP_IN, { duration: F, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+  sign.classList.add('go');
+  shineOver(card, Math.max(480, body * 0.45), start + sw * 0.8);
   setTimeout(() => {
-    barBack();
-    const back = $('#spCard');
-    if (back) back.animate([{ opacity: 1 }, { opacity: 0 }], { duration: Y, easing: 'ease-out', fill: 'forwards' });
-    const end = t ? [{ transform: 'translate(0px, 0px)', opacity: 1 }, { transform: `translate(${t.left - x}px, ${t.top - y}px)`, opacity: 1 }]
-      : [{ transform: 'translateY(0) scale(1)', opacity: 1 }, { transform: 'translateY(-50px) scale(.92)', opacity: 0 }];
-    card.animate(end, { duration: Y, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' }).onfinish = () => {
-      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'forwards' }).onfinish = done;
-    };
-  }, F + hold);
+    // the signature shrinks into the card's name; the card's own details come back as it lands
+    const lo = card.querySelector('.mc-lo'), a = sign.getBoundingClientRect(), b = lo ? lo.getBoundingClientRect() : null;
+    const o = { duration: Math.round(Y * 0.7), easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' };
+    if (b && a.width) {
+      const dx = (b.left + b.width / 2) - (a.left + a.width / 2), dy = (b.top + b.height / 2) - (a.top + a.height / 2), k = Math.max(.18, b.width / a.width);
+      sign.animate([{ transform: 'translate(-50%, -50%)', opacity: 1 }, { transform: `translate(-50%, -50%) translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0 }], o);
+    } else sign.animate([{ opacity: 1 }, { opacity: 0 }], o);
+    for (const k of card.querySelectorAll(CARD_INFO)) k.animate([{ opacity: 0 }, { opacity: 1 }], { duration: Math.round(Y * 0.75), delay: Math.round(Y * 0.15), easing: 'ease-out', fill: 'both' });
+    card.classList.remove('signing');
+    walletLand(el, w, Y, done);
+  }, start + body);
 }
 // card: the name shows while a light passes, then the screen shrinks into the card on Home
 function introCard(el, D, done) {
@@ -3974,7 +4051,7 @@ function boot() {
 window.__ms = {
   get state() { return S; }, set state(v) { S = normalize(v); shadow = signatures(S); write(); render(); },
   render, refresh, version: VERSION, A, go, openAdd, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
-  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, mergeStates, persistNow() { persist(); refresh(); }
+  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, latestInfo, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, mergeStates, persistNow() { persist(); refresh(); }
 };
 boot();
 })();
