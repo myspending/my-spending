@@ -1,8 +1,8 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.4.1';
+const VERSION = '2.4.2';
 // shown in the app by Check for updates: the day this version was made (filled in by the build) and what is new
 const RELEASED = '2026-12-18';
-const NOTES = 'Ledger card colors: the amount is black on Lime (white on dark cards) when you will get back, and red when you will give back.|Each person page shows the amount in US dollars, Iraqi dinars and Egyptian pounds.|End a book from its page: it moves to Ended under your books and is no longer counted in your totals. Nothing is deleted, and you can reopen it.';
+const NOTES = 'Exchange rates: type your own dinar rate for when IQWealth is down. It is used instead of the market rate until you clear it.|Person page: the amounts in IQD and EGP now show under the USD amount, in the same style.|Each book shows the day it started.|Lime theme: messages at the bottom are lime with black text, and red text when something is ended or deleted. End buttons are lime with red text.|Settings: Version shows only the number.';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',
