@@ -809,6 +809,8 @@ const INTROS = [
   ['walletsign', 'Wallet + Signature', 'Your card flips in, the name is signed on it by hand, then it slides into place'],
   ['card', 'Card', 'The screen shrinks into your card'],
   ['lime', 'Lime', 'The app icon pops up, then slides away'],
+  ['shine', 'Shine', 'Your logo appears as a light passes over it, then the screen opens'],
+  ['bounce', 'Bounce', 'The letters jump in one by one, then slide away'],
 ];
 const secStr = n => (n % 1 ? n.toFixed(1) : String(n)) + ' s';
 const introLabel = () => S.settings.intro === 'off' ? 'Off' : ((INTROS.find(x => x[0] === S.settings.intro) || INTROS[0])[1] + ' · ' + secStr(S.settings.introSec));
@@ -818,7 +820,7 @@ function playSplash() {
   const el = $('#splash');
   if (!el) return;
   if (!splashOn) { el.remove(); return; }
-  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, walletsign: introWalletSign, card: introCard, lime: introLime }[document.documentElement.getAttribute('data-splash')] || introWriting;
+  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, walletsign: introWalletSign, card: introCard, lime: introLime, shine: introShine, bounce: introBounce }[document.documentElement.getAttribute('data-splash')] || introWriting;
   const D = Math.round((S ? S.settings.introSec : 1.5) * 1000);
   const done = () => { el.remove(); document.documentElement.classList.remove('app-open'); splashOn = false; applyTheme(); };
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -998,6 +1000,39 @@ function introLime(el, D, done) {
   my.animate([{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'scale(1.07)', offset: .62 }, { opacity: 1, transform: 'scale(1)' }],
     { duration: P, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
   sp.animate([{ opacity: 0, transform: 'translateY(45%)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: Math.round(P * .7), delay: Math.round(P * .42), easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+  setTimeout(() => {
+    barBack();
+    const o = { duration: E, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' };
+    box.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-24vh)' }], o);
+    el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], o).onfinish = done;
+  }, D - E);
+}
+// shine: the logo comes in on your card color as a light passes over it, then the screen opens up
+function introShine(el, D, done) {
+  const box = el.querySelector('.sp-lime'), my = box && box.querySelector('b'), sp = box && box.querySelector('span');
+  if (!box || !my || !sp) { done(); return; }
+  const E = Math.min(700, Math.max(360, D * 0.28)), P = Math.min(900, Math.max(420, (D - E) * 0.55)), ease = 'cubic-bezier(.2,.8,.2,1)';
+  my.animate([{ opacity: 0, transform: 'translateY(18px) scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: P, easing: ease, fill: 'both' });
+  sp.animate([{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: P, delay: Math.round(P * 0.25), easing: ease, fill: 'both' });
+  const sh = document.createElement('div');
+  sh.className = 'sp-shine';
+  el.appendChild(sh);
+  sh.animate([{ transform: 'translateX(0) skewX(-18deg)' }, { transform: `translateX(${Math.round(innerWidth * 2.6)}px) skewX(-18deg)` }],
+    { duration: Math.max(520, Math.round((D - E) * 0.55)), delay: Math.round(P * 0.55), easing: 'cubic-bezier(.45,0,.2,1)', fill: 'both' });
+  setTimeout(() => {
+    barBack();
+    el.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.12)' }], { duration: E, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).onfinish = done;
+  }, D - E);
+}
+// bounce: the letters of the name jump in one by one, then everything slides up
+function introBounce(el, D, done) {
+  const box = el.querySelector('.sp-lime'), my = box && box.querySelector('b'), sp = box && box.querySelector('span');
+  if (!box || !my || !sp) { done(); return; }
+  const split = n => { const t = n.textContent; n.textContent = ''; n.style.opacity = 1; return Array.from(t).map(ch => { const s = document.createElement('i'); s.className = 'lt'; s.textContent = ch; n.appendChild(s); return s; }); };
+  const letters = split(my).concat(split(sp));
+  const E = Math.min(800, Math.max(380, D * 0.3)), step = Math.min(70, Math.max(28, (D - E) * 0.45 / letters.length));
+  letters.forEach((l, i) => l.animate([{ opacity: 0, transform: 'translateY(70%) scale(.6)' }, { opacity: 1, transform: 'translateY(-14%) scale(1.06)', offset: 0.6 }, { opacity: 1, transform: 'none' }],
+    { duration: 520, delay: Math.round(i * step), easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both' }));
   setTimeout(() => {
     barBack();
     const o = { duration: E, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' };

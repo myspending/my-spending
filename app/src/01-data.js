@@ -24,7 +24,7 @@ const defSettings = () => ({
   cardColor: 'sapphire', appearance: 'auto', look: 'classic', hideCats: false, intro: 'writing', introSec: 1.5,
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
-  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqd: null,
+  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqd: null, personCard: 'card', swapAnim: 'rise',
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
@@ -60,9 +60,11 @@ function normSettings(st) {
   if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
   if (st.ledgerColor === 'black' || CARD_COLORS.some(c => c[0] === st.ledgerColor)) d.ledgerColor = st.ledgerColor;
   if (num(st.cardRate) >= 100 && num(st.cardRate) <= 100000) d.cardRate = +st.cardRate;
+  if (['table', 'big'].includes(st.personCard)) d.personCard = st.personCard;
+  if (['slide', 'flip', 'fade', 'off'].includes(st.swapAnim)) d.swapAnim = st.swapAnim;
   if (st.iqd && num(st.iqd.mid) > 0) d.iqd = { mid: +st.iqd.mid, buy: num(st.iqd.buy), sell: num(st.iqd.sell), pub: num(st.iqd.pub), off: num(st.iqd.off), at: num(st.iqd.at), src: String(st.iqd.src || '').slice(0, 40) };
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
-  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'off'].includes(st.intro)) d.intro = st.intro;
+  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'shine', 'bounce', 'off'].includes(st.intro)) d.intro = st.intro;
   if (num(st.introSec) >= 1 && num(st.introSec) <= 5) d.introSec = Math.round(num(st.introSec) * 2) / 2;
   d.hideCats = !!st.hideCats;
   if (okCode(st.mainCurrency)) d.mainCurrency = st.mainCurrency;

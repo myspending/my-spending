@@ -8,19 +8,20 @@ TABS.settings = () => {
   let kb = 0;
   try { kb = Math.max(1, Math.round((localStorage.getItem(KEY) || '').length / 1024)); } catch (e) { kb = 0; }
   return largeHeader('Settings') +
-    groupLabel('Look') + `<div class="list">
-      <div class="row set">${setIcon('sliders', 'linear-gradient(160deg,#D9FF5A,#86D21F)')}<span class="row-b"><span class="row-t">Theme</span><span class="row-s">${esc((LOOKS.find(l => l[0] === st.look) || LOOKS[0])[1])} · each comes with its card color</span></span></div>
-      ${themeChips()}
+    brandLabel('spending') + `<div class="list">
+      ${r('themes', 'sliders', 'linear-gradient(160deg,#D9FF5A,#86D21F)', 'Theme', esc(nameOf(LOOKS, st.look)))}
       ${r('cardColor', 'palette', '#007AFF', 'Card color', esc(cc[1]), `<span class="swatch k-${cc[0]}"></span>`)}
       <div class="row set">${setIcon('moon', '#5856D6')}<span class="row-b"><span class="row-t">Appearance</span></span></div>
       <div class="seg in-list">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-act="appear" data-v="${k}" aria-pressed="${st.appearance === k}">${l}</button>`).join('')}</div>
       ${r('splashPick', 'sparkles', '#AF52DE', 'Opening animation', introLabel())}</div>` +
-    groupLabel('Ledger') + `<div class="list">
+    brandLabel('ledger') + `<div class="list">
       <div class="row set">${setIcon('swap', 'linear-gradient(160deg,#2A3517,#0B1005)')}<span class="row-b"><span class="row-t">Open the Ledger</span><span class="row-s">From your spending card to your books</span></span></div>
       <div class="seg in-list">${[['behind', 'Card behind'], ['swipe', 'Swipe']].map(([k, l]) => `<button data-act="ledgerOpen" data-v="${k}" aria-pressed="${st.ledgerOpen === k}">${l}</button>`).join('')}</div>
       ${r('ledgerLookPick', 'book', '#FF9500', 'Books look', esc((LEDGER_LOOKS.find(l => l[0] === st.ledgerLook) || LEDGER_LOOKS[0])[1]))}
+      ${r('personCardPick', 'card', '#FF2D55', 'Person card', esc(nameOf(PERSON_CARDS, st.personCard)))}
+      ${r('swapAnimPick', 'sparkles', '#AF52DE', 'Switch animation', esc(nameOf(SWAP_ANIMS, st.swapAnim)))}
       ${r('ledgerColor', 'palette', '#3A3A3C', 'Ledger card color', esc((LEDGER_COLORS.find(c => c[0] === st.ledgerColor) || LEDGER_COLORS[0])[1]), `<span class="swatch ${st.ledgerColor === 'black' ? 'k-ink' : 'k-' + st.ledgerColor}"></span>`)}
-      ${r('iqdInfo', 'globe', '#0A84FF', 'Dinar rate', iqdRate() ? `${iqdMarket() ? 'Market' : 'Yours'} · ${rateFmt(iqdRate())}` : 'Not loaded')}</div>` +
+      ${r('iqdInfo', 'globe', '#0A84FF', 'Dinar rate', iqdRate() ? `${iqdKind()} · ${rateFmt(iqdRate())}` : 'Not loaded')}</div>` +
     groupLabel('Money') + `<div class="list">
       ${r('categories', 'tagI', '#FF9500', 'Categories', String(S.categories.length))}
       ${r('mainCur', 'coins', '#34C759', 'Main currency', esc(st.mainCurrency))}

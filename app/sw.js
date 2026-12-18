@@ -1,8 +1,8 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 // shown in the app by Check for updates: the day this version was made (filled in by the build) and what is new
 const RELEASED = '';
-const NOTES = 'New: My Ledger. A book for each person: what you gave each other, in any currency, with totals in USD. Open it from the card behind your spending card, or by swiping it (Settings > Ledger).|New expenses keep their value in USD and IQD from the day you add them. Save with Paid cash (market rate) or Iraqi card (1,560 IQD per USD; change it in Settings > Ledger > Dinar rate).|Details shows the totals of the period in your currency, in USD and in IQD.|Home shows Today, Yesterday and Recent.|10 new themes in Settings > Theme. Remove the ones you do not want with Manage.';
+const NOTES = 'My Ledger card shows one number: green when you will get back, red when you will give back.|Each person page has a new card. Pick its style in Settings > My Ledger > Person card: Card, Table or Big total.|Settings: Theme opens its own page, and the sections are now My Spending and My Ledger. The Lime theme keeps the Classic background.|Two new card colors, Burgundy and Champagne, and two new opening animations, Shine and Bounce.|Switch animations between your cards (Settings > My Ledger), a loading circle when checking the dinar rate, and no card edge in Swipe mode.';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',

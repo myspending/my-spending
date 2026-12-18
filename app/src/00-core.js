@@ -4,9 +4,9 @@
 (() => {
 'use strict';
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const RELEASED = '';   // the day this version was made (filled in by the build)
-const NOTES = 'New: My Ledger. A book for each person: what you gave each other, in any currency, with totals in USD. Open it from the card behind your spending card, or by swiping it (Settings > Ledger).|New expenses keep their value in USD and IQD from the day you add them. Save with Paid cash (market rate) or Iraqi card (1,560 IQD per USD; change it in Settings > Ledger > Dinar rate).|Details shows the totals of the period in your currency, in USD and in IQD.|Home shows Today, Yesterday and Recent.|10 new themes in Settings > Theme. Remove the ones you do not want with Manage.';   // what is new in this version, one line per |
+const NOTES = 'My Ledger card shows one number: green when you will get back, red when you will give back.|Each person page has a new card. Pick its style in Settings > My Ledger > Person card: Card, Table or Big total.|Settings: Theme opens its own page, and the sections are now My Spending and My Ledger. The Lime theme keeps the Classic background.|Two new card colors, Burgundy and Champagne, and two new opening animations, Shine and Bounce.|Switch animations between your cards (Settings > My Ledger), a loading circle when checking the dinar rate, and no card edge in Swipe mode.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -137,16 +137,17 @@ const PAL = [
   ['#4FD6C5', '#16A394'], ['#B07A50', '#7E5130'], ['#B5E655', '#6FAF1A'], ['#AEAEB4', '#7C7C84']
 ];
 const CARD_COLORS = [['sapphire', 'Sapphire'], ['emerald', 'Emerald'], ['titanium', 'Titanium'], ['pearl', 'Pearl'],
-  ['rose', 'Rose gold'], ['ruby', 'Ruby'], ['orange', 'Orange'], ['amethyst', 'Amethyst'], ['gold', 'Gold'], ['lime', 'Lime']];
+  ['rose', 'Rose gold'], ['ruby', 'Ruby'], ['orange', 'Orange'], ['amethyst', 'Amethyst'], ['gold', 'Gold'], ['lime', 'Lime'], ['burgundy', 'Burgundy'], ['champagne', 'Champagne']];
 // solid colors used for each card in charts and the PDF banner
 const CARD_HEX = { sapphire: ['#5B7BEA', '#2C44B0', '#111B57'], emerald: ['#36B08D', '#157159', '#093A2E'], titanium: ['#50505A', '#28282D', '#111113'],
   pearl: ['#FFFFFF', '#E4F2F8', '#F0EDF9'], rose: ['#FBE2DC', '#DDA9A0', '#B27C74'], ruby: ['#E2506A', '#A31E36', '#4E0915'], orange: ['#FFB061', '#F26A00', '#8A3300'],
-  amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'], lime: ['#E4FF6B', '#B6F23A', '#86D21F'] };
-const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold' || c === 'lime';
+  amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'], lime: ['#E4FF6B', '#B6F23A', '#86D21F'],
+  burgundy: ['#B5465F', '#6E1630', '#2E0612'], champagne: ['#FFF9EE', '#EAD7B1', '#B99A63'] };
+const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold' || c === 'lime' || c === 'champagne';
 // themes: [id, name, swatch, the card color it comes with, background in light mode]
 const LOOKS = [
   ['classic', 'Classic', 'linear-gradient(160deg,#5B7BEA,#2C44B0)', '', '#F2F2F7'],
-  ['lime', 'Lime', 'linear-gradient(160deg,#E4FF6B,#B6F23A 50%,#86D21F)', 'lime', '#F1F5E8'],
+  ['lime', 'Lime', 'linear-gradient(160deg,#E4FF6B,#B6F23A 50%,#86D21F)', 'lime', '#F2F2F7'],
   ['ocean', 'Ocean', 'linear-gradient(160deg,#8FE9FF,#2EC4FF 50%,#0A6FB0)', 'sapphire', '#EAF3F8'],
   ['sunset', 'Sunset', 'linear-gradient(160deg,#FFC58F,#FF8A4C 50%,#F2512B)', 'orange', '#FBF1EA'],
   ['royal', 'Royal', 'linear-gradient(160deg,#E0CCFF,#B98AFF 50%,#8A4FE8)', 'amethyst', '#F3EFFA'],

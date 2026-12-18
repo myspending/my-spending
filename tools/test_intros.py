@@ -26,7 +26,7 @@ async def main():
         st = await pg.evaluate("[window.__ms.state.settings.intro, window.__ms.state.settings.introSec]")
         check(st == ['writing', 1.5], f'Writing, 1.5 s by default ({st})')
         print('2. Every style at 1, 3 and 5 seconds')
-        for style in ['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime']:
+        for style in ['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'shine', 'bounce']:
             for D in [1, 3, 5]:
                 await pg.evaluate(f"(() => {{ Object.assign(window.__ms.state.settings, {{ intro: '{style}', introSec: {D} }}); window.__ms.persistNow(); }})()")
                 await timed(pg, f'{style}', D)
@@ -124,6 +124,17 @@ async def main():
         await pg.wait_for_function(GONE, timeout=8000)
         check(await pg.evaluate("document.querySelectorAll('#splash').length") == 0, 'nothing left behind')
         await ctx.close()
+        print('4d. Shine and Bounce: the logo on the card color, light text on dark cards and dark text on light ones')
+        for style, color, ink in [('shine', 'sapphire', 'rgb(255, 255, 255)'), ('bounce', 'champagne', 'rgb(58, 46, 26)'), ('shine', 'lime', 'rgb(16, 26, 6)')]:
+            ctx = await ctx_with(b); pg = await ctx.new_page(); watch(pg, style)
+            await with_data(pg, intro=style, introSec=2.5, cardColor=color)
+            await pg.reload(); await pg.wait_for_timeout(1100)
+            info = await pg.evaluate("""(() => { const x = document.querySelector('#splash .sp-lime'), c = document.getElementById('spCard');
+              return { shown: !!x && getComputedStyle(x).display === 'flex', ink: x && getComputedStyle(x).color, card: c && c.className, txt: x && x.textContent.replace(/\\s+/g, '') }; })()""")
+            check(info['shown'] and info['ink'] == ink and f'k-{color}' in (info['card'] or '') and info['txt'] == 'myspending', f'{style} on {color}: {info}')
+            await pg.wait_for_function(GONE, timeout=8000)
+            check(await pg.evaluate("document.querySelectorAll('#splash, .sp-shine').length") == 0, f'{style}: nothing left behind')
+            await ctx.close()
         print('5. Settings: pick, length, play')
         ctx = await ctx_with(b); pg = await ctx.new_page(); watch(pg, 'settings')
         await with_data(pg)
@@ -132,7 +143,7 @@ async def main():
         check('Writing' in t and '1.5 s' in t, f'row shows the choice and length ({" ".join(t.split())})')
         await pg.click('.row[data-act="splashPick"]'); await pg.wait_for_selector('.sheet.shown #introSec')
         opts = await pg.evaluate("[...document.querySelectorAll('.sheet.shown [data-act=introPick]')].map(b => b.dataset.v)")
-        check(opts == ['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'off'], f'8 animations + Off ({opts})')
+        check(opts == ['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'shine', 'bounce', 'off'], f'10 animations + Off ({opts})')
         names = await pg.evaluate("[...document.querySelectorAll('.sheet.shown [data-act=introPick]')].map(b => b.innerText.split('\\n')[0])")
         check('Wallet + Signature' in names, f'named "Wallet + Signature" ({names})')
         rng = await pg.evaluate("(() => { const r = document.getElementById('introSec'); return [r.min, r.max, r.step, r.value]; })()")
