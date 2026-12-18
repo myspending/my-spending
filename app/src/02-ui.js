@@ -244,8 +244,8 @@ function sheetNav(title, right = '', left = 'Cancel') {
   return `${grab}<div class="snav"><button class="snav-l" data-act="close">${left}</button><h2 class="snav-t">${title}</h2><span class="snav-r">${right}</span></div>`;
 }
 const head = (title, text) => `${grab}<div class="sh-head"><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}</div>`;
-function confirmSheet({ title, text, ok, danger = false, onOk, extra = '' }) {
-  return openSheet(`${head(title, text)}${extra}<div class="sh-acts"><button class="btn${danger ? ' red' : ''}" data-act="confirmOk">${esc(ok)}</button><button class="btn plain" data-act="close">Cancel</button></div>`, { kind: 'confirm', onOk });
+function confirmSheet({ title, text, ok, danger = false, onOk, extra = '', okCls = '' }) {
+  return openSheet(`${head(title, text)}${extra}<div class="sh-acts"><button class="btn${danger ? ' red' : ''}${okCls ? ' ' + okCls : ''}" data-act="confirmOk">${esc(ok)}</button><button class="btn plain" data-act="close">Cancel</button></div>`, { kind: 'confirm', onOk });
 }
 function infoSheet(title, text) {
   return openSheet(`${head(title, text)}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`, { kind: 'info' });
@@ -257,14 +257,16 @@ function toast(msg, opt = {}) {
   const t = $('#toast');
   if (!t) return;
   toastFn = opt.action || null;
+  t.classList.toggle('end', !!opt.end);
   t.innerHTML = `<span>${esc(msg)}</span>${opt.action ? `<button data-act="toastAction">${esc(opt.label || 'Undo')}</button>` : ''}`;
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, opt.ms || (opt.action ? 6000 : 3200));
 }
 function hideToast() { const t = $('#toast'); if (t) t.classList.remove('show'); toastFn = null; }
-function withUndo(msg, before) {
+function withUndo(msg, before, end = false) {
   toast(msg, {
+    end,
     action: () => {
       S = normalize(JSON.parse(before));
       persist(); closeAll(); render();

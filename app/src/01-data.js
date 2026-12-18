@@ -24,7 +24,7 @@ const defSettings = () => ({
   cardColor: 'sapphire', appearance: 'auto', look: 'classic', hideCats: false, intro: 'writing', introSec: 1.5,
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
-  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqd: null, personCard: 'card', swapAnim: 'rise',
+  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqdMine: 0, iqd: null, personCard: 'card', swapAnim: 'rise',
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
@@ -60,6 +60,7 @@ function normSettings(st) {
   if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
   if (st.ledgerColor === 'black' || CARD_COLORS.some(c => c[0] === st.ledgerColor)) d.ledgerColor = st.ledgerColor;
   if (num(st.cardRate) >= 100 && num(st.cardRate) <= 100000) d.cardRate = +st.cardRate;
+  if (num(st.iqdMine) >= 100 && num(st.iqdMine) <= 100000) d.iqdMine = +st.iqdMine;
   if (['table', 'big'].includes(st.personCard)) d.personCard = st.personCard;
   if (['slide', 'flip', 'fade', 'off'].includes(st.swapAnim)) d.swapAnim = st.swapAnim;
   if (st.iqd && num(st.iqd.mid) > 0) d.iqd = { mid: +st.iqd.mid, buy: num(st.iqd.buy), sell: num(st.iqd.sell), pub: num(st.iqd.pub), off: num(st.iqd.off), at: num(st.iqd.at), src: String(st.iqd.src || '').slice(0, 40) };
@@ -203,7 +204,7 @@ function write() {
 }
 // call after every change the user makes: saves, and schedules the GitHub copy
 /* ---------------- change tracking (for sync between devices) ---------------- */
-const SHARED_SETTINGS = ['cardColor', 'mainCurrency', 'favorites', 'manualRates', 'cardRate'];
+const SHARED_SETTINGS = ['cardColor', 'mainCurrency', 'favorites', 'manualRates', 'cardRate', 'iqdMine'];
 const sigItem = (it, pid) => JSON.stringify([pid, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.rate || 0, it.fx ? [it.fx.m, it.fx.usd, it.fx.iqd] : 0]);
 const sigPeriod = p => JSON.stringify([p.name, p.start, p.end, p.currency, p.gaps || null]);
 const sigCat = c => JSON.stringify([c.name, c.icon, c.color, c.hidden]);

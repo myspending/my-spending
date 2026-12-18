@@ -14,7 +14,7 @@ const IQD_SOURCES = [
   { url: 'https://iraqsm.com/data/fx.json', parse: j => j && j.parallel ? { buy: +j.parallel.buy, sell: +j.parallel.sell, pub: Date.parse(j.parallel.publishedAt) || 0, off: j.official ? num(j.official.cbi) : 0 } : null }
 ];
 // where the dinar rate in use comes from: the market (IQWealth), your own rate, or the online rates
-function iqdKind() { if (iqdMarket()) return 'Market'; const r = getRate('USD', 'IQD'); return r && r.kind === 'manual' ? 'Yours' : 'Online'; }
+function iqdKind() { if (iqdMine()) return 'Yours'; if (iqdMarket()) return 'Market'; const r = getRate('USD', 'IQD'); return r && r.kind === 'manual' ? 'Yours' : 'Online'; }
 let iqdJob = null;
 function refreshIqd(force = false) {
   const q = S.settings.iqd;
@@ -37,8 +37,9 @@ function refreshIqd(force = false) {
   return iqdJob;
 }
 const iqdMarket = () => { const q = S.settings.iqd; return q && q.mid > 0 ? q.mid : 0; };
+const iqdMine = () => { const v = +S.settings.iqdMine; return v >= 100 ? v : 0; };
 // IQD for 1 USD: the market rate, else your own rate, else the online one
-function iqdRate() { const m = iqdMarket(); if (m) return m; const r = getRate('USD', 'IQD'); return r ? r.rate : 0; }
+function iqdRate() { const y = iqdMine(); if (y) return y; const m = iqdMarket(); if (m) return m; const r = getRate('USD', 'IQD'); return r ? r.rate : 0; }
 // how many of `code` make 1 USD (0 when unknown)
 function perUsd(code) { if (code === 'USD') return 1; if (code === 'IQD') return iqdRate(); const r = getRate('USD', code); return r ? r.rate : 0; }
 const toUsd = (cents, code) => { const r = perUsd(code); return r ? cents / 100 / r : null; };
@@ -130,8 +131,10 @@ const endedBooks = () => LDG().books.filter(b => b.end).sort((a, z) => z.end - a
 function altAmounts(usd) {
   const a = Math.abs(usd), pref = ['IQD', 'EGP'], rank = k => (pref.indexOf(k) + 1) || 9;
   const ks = S.settings.favorites.filter(k => k !== 'USD').sort((x, y) => rank(x) - rank(y)).slice(0, 2);
-  return ks.map(k => { const r = perUsd(k); return r ? `or ${nfmt(Math.round(a * r))} ${esc(k)}` : ''; }).filter(Boolean).join(' · ');
+  return ks.map(k => { const r = perUsd(k); return r ? `${nfmt(Math.round(a * r))} ${esc(k)}` : ''; }).filter(Boolean);
 }
+// when a book started: the day it was made, or its oldest entry if that is earlier
+function bookStart(b) { let t = b.c > 1.5e12 ? b.c : Infinity; for (const e of LDG().entries) if (e.b === b.id && e.ts < t) t = e.ts; return Number.isFinite(t) ? t : Date.now(); }
 function netText(x) { return x.net >= 0.005 ? ['You will get back', 'g'] : x.net <= -0.005 ? ['You will give back', 'r'] : [x.me.length + x.them.length ? 'All even' : 'All settled', 'z']; }
 const nameOf = (list, k) => (list.find(l => l[0] === k) || list[0])[1];
 const brandLabel = w => `<p class="gl brand"><b>my</b>${w}</p>`;
@@ -210,7 +213,7 @@ function rateLine() {
   const parts = [];
   if (m) parts.push(`<b>1 USD = ${rateFmt(m)} IQD</b> ${iqdKind().toLowerCase()}`);
   if (mc !== 'USD' && mc !== 'IQD') { const r = perUsd(mc); if (r) parts.push(`${rateStr(r)} ${esc(mc)}`); }
-  return `<button class="lg-rate" data-act="iqdInfo">${ic('globe', 15, 2)}<span>${parts.join(' · ') || 'No dinar rate yet'}</span><span class="src">${q && q.mid ? 'IQWealth' : 'Rates'}</span></button>`;
+  return `<button class="lg-rate" data-act="iqdInfo">${ic('globe', 15, 2)}<span>${parts.join(' · ') || 'No dinar rate yet'}</span><span class="src">${iqdMine() ? 'Your rate' : q && q.mid ? 'IQWealth' : 'Rates'}</span></button>`;
 }
 function ledgerHome(p, st) {
   let h = largeHeader('Ledger', iconBtn('newBook', 'plus', 'New book'));
@@ -243,7 +246,7 @@ function walletBooks(books) {
   const lines = Math.max(1, books[0].me.length, books[0].them.length), H = 168 + 18 * lines;
   const cards = books.map((x, i) => {
     const b = x.b, [nt, cls] = netText(x), nm = esc(b.name);
-    if (i === 0) return `<button class="cs pa" data-act="openBook" data-id="${b.id}" style="top:0;height:${H}px;z-index:100;${bookGrad(b)}"><span class="pa-h"><span class="pa-t">Me &amp; ${nm}</span></span>
+    if (i === 0) return `<button class="cs pa" data-act="openBook" data-id="${b.id}" style="top:0;height:${H}px;z-index:100;${bookGrad(b)}"><span class="pa-h"><span class="pa-t">Me &amp; ${nm}</span><span class="pa-d">Started ${fDay(bookStart(b))}</span></span>
       <span class="pa-c"><span class="pa-p"><span class="pa-s">${nm} gave you</span><span class="pa-v">${usdStr(x.themU)}<small>USD</small></span><span class="pa-l">${curLines(x.them)}</span></span>
       <span class="pa-p"><span class="pa-s">You gave ${nm}</span><span class="pa-v">${usdStr(x.meU)}<small>USD</small></span><span class="pa-l">${curLines(x.me)}</span></span></span>
       <span class="pa-net ${cls}"><span>${nt}</span>${cls !== 'z' ? `<b>${usdStr(x.net)} USD</b>` : ''}</span></button>`;
@@ -253,7 +256,7 @@ function walletBooks(books) {
 }
 function notebookBook(x) {
   const b = x.b, [nt, cls] = netText(x), nm = esc(b.name);
-  return `<button class="nb2" data-act="openBook" data-id="${b.id}"><span class="nb2-t">Me &amp; ${nm}</span><span class="nb2-p">
+  return `<button class="nb2" data-act="openBook" data-id="${b.id}"><span class="nb2-t"><span>Me &amp; ${nm}</span><small>Started ${fDay(bookStart(b))}</small></span><span class="nb2-p">
     <span class="nbp"><span class="nm r">${nm}</span><span class="sb">gave you</span><span class="vv">${usdStr(x.themU)}<small>USD</small></span><span class="ln">${curLines(x.them)}</span></span>
     <span class="nbp rt"><span class="nm g">You</span><span class="sb">gave ${nm}</span><span class="vv">${usdStr(x.meU)}<small>USD</small></span><span class="ln">${curLines(x.me)}</span></span></span>
     <span class="nb2-net"><span>${nt}</span>${cls !== 'z' ? `<b class="${cls}">${usdStr(x.net)} USD</b>` : ''}</span></button>`;
@@ -261,7 +264,7 @@ function notebookBook(x) {
 function balanceBook(x) {
   const b = x.b, [nt, cls] = netText(x), nm = esc(b.name), o = x.themU, m = x.meU, w = o + m > 0 ? 100 * o / (o + m) : 50;
   const bars = (o > 0 ? `<i class="r" style="width:${Math.max(3, w).toFixed(1)}%"></i>` : '') + (m > 0 ? `<i class="g" style="width:${Math.max(3, 100 - w).toFixed(1)}%"></i>` : '');
-  return `<button class="bc" data-act="openBook" data-id="${b.id}"><span class="bc-h"><span class="bc-t">Me &amp; ${nm}</span><span class="bc-net ${cls}"><small>${nt.toLowerCase()}</small>${cls !== 'z' ? `${usdStr(x.net)} USD` : ''}</span></span>
+  return `<button class="bc" data-act="openBook" data-id="${b.id}"><span class="bc-h"><span class="bc-t">Me &amp; ${nm}<small>Started ${fDay(bookStart(b))}</small></span><span class="bc-net ${cls}"><small>${nt.toLowerCase()}</small>${cls !== 'z' ? `${usdStr(x.net)} USD` : ''}</span></span>
     <span class="bc-bar">${bars}</span><span class="bc-ends"><span class="r">${nm} gave you · ${usdStr(o)} USD</span><span class="g">You gave ${nm} · ${usdStr(m)} USD</span></span>
     <span class="bc-cur"><span>${curLines(x.them, ' · ')}</span><span>${curLines(x.me, ' · ')}</span></span></button>`;
 }
@@ -277,8 +280,8 @@ function sideLines(lines) {
 function personCard(x) {
   const b = x.b, nm = esc(b.name), [nt, cls] = netText(x), look = S.settings.personCard;
   const amt = (v, k) => (v ? money(v, k) : '–');
-  const alt = cls !== 'z' ? altAmounts(x.net) : '';
-  const netRow = `<div class="pc-net ${cls}"><div class="pc-n1"><span>${nt}</span>${cls !== 'z' ? `<b>${usdStr(x.net)} USD</b>` : ''}</div>${alt ? `<div class="pc-n2">${alt}</div>` : ''}</div>`;
+  const alt = cls !== 'z' ? altAmounts(x.net) : [];
+  const netRow = `<div class="pc-net ${cls}"><div class="pc-n1"><span>${nt}</span>${cls !== 'z' ? `<b>${usdStr(x.net)} USD</b>` : ''}</div>${alt.map(v => `<div class="pc-n1 alt"><i>or</i><b>${v}</b></div>`).join('')}</div>`;
   if (look === 'table') {
     const them = new Map(x.them.map(([v, k]) => [k, v])), me = new Map(x.me.map(([v, k]) => [k, v]));
     const fav = S.settings.favorites.slice(0, 3), keys = fav.concat(Array.from(new Set(x.them.concat(x.me).map(l => l[1]))).filter(k => !fav.includes(k)));
@@ -289,7 +292,7 @@ function personCard(x) {
   const side = lines => sideLines(lines).map(([v, k]) => `${amt(v, k)} <i>${esc(k)}</i>`).join('<br>');
   if (look === 'big') {
     const o = x.themU, m = x.meU, w = o + m > 0 ? 100 * o / (o + m) : 50;
-    return `<div class="pc pc-big"><div class="pcb-k ${cls}">${nt}</div><div class="pcb-v ${cls}">${cls === 'z' ? '0' : usdStr(x.net)}<small>USD</small></div>${alt ? `<div class="pcb-alt ${cls}">${alt}</div>` : ''}
+    return `<div class="pc pc-big"><div class="pcb-k ${cls}">${nt}</div><div class="pcb-v ${cls}">${cls === 'z' ? '0' : usdStr(x.net)}<small>USD</small></div>${alt.length ? `<div class="pcb-alt ${cls}">${alt.map(v => `<span><i>or</i> <b>${v}</b></span>`).join('')}</div>` : ''}
       <div class="pcb-bar">${o > 0 ? `<i class="r" style="width:${Math.max(3, w).toFixed(1)}%"></i>` : ''}${m > 0 ? `<i class="g" style="width:${Math.max(3, 100 - w).toFixed(1)}%"></i>` : ''}</div>
       <div class="pcb-ends"><div><span class="r">${nm} gave you</span><b>${usdStr(o)} USD</b><span class="pcb-l">${side(x.them)}</span></div>
       <div class="rt"><span class="g">You gave ${nm}</span><b>${usdStr(m)} USD</b><span class="pcb-l">${side(x.me)}</span></div></div></div>`;
@@ -304,7 +307,7 @@ PAGES.book = pg => {
   if (!b) return null;
   const x = bookSums(b), nm = esc(b.name);
   let h = navBar('', `<button class="nb-i" data-act="editBook" data-id="${b.id}" aria-label="Rename or delete this book">${ic('pencil', 20, 2)}</button>`);
-  h += bigTitle(`Me &amp; ${nm}`);
+  h += bigTitle(`Me &amp; ${nm}`) + `<p class="sub-t bk-st">Started ${fDay(bookStart(b))}</p>`;
   if (b.end) h += `<div class="ended-bn"><span>Ended ${fDay(b.end)}. It isn’t counted in your totals.</span><button class="pill" data-act="reopenBook" data-id="${b.id}">Reopen</button></div>`;
   h += personCard(x);
   if (!b.end) h += `<div class="lg-add"><button class="o" data-act="addDebt" data-id="${b.id}" data-dir="in">${ic('plus', 17, 2.8)}${nm} gave me</button><button class="g" data-act="addDebt" data-id="${b.id}" data-dir="out">${ic('plus', 17, 2.8)}I gave ${nm}</button></div>`;
@@ -314,12 +317,12 @@ PAGES.book = pg => {
   if (open.length) h += secHead('Not settled', '<span class="hint">Tap ○ when it comes back</span>') + `<div class="list">${open.map(e => debtRow(e, b)).join('')}</div>`;
   if (done.length) h += secHead('Settled') + `<div class="list">${done.map(e => debtRow(e, b)).join('')}</div>`;
   if (x.miss) h += footNote('Some currencies have no rate yet, so they are left out of the USD totals.');
-  if (!b.end) h += `<button class="btn sec end-bk" data-act="endBook" data-id="${b.id}">${ic('check', 17, 2.6)}End this book</button>` + footNote('Ending moves the book to Ended, under your books, and leaves it out of your totals. Nothing is deleted, and you can reopen it.');
+  if (!b.end) h += `<button class="btn endb end-bk" data-act="endBook" data-id="${b.id}">${ic('check', 17, 2.6)}End this book</button>` + footNote('Ending moves the book to Ended, under your books, and leaves it out of your totals. Nothing is deleted, and you can reopen it.');
   return h + rateNote();
 };
 function rateNote() {
   const q = S.settings.iqd;
-  return footNote(`USD totals use today’s rates.${q && q.mid ? ` Dinar: 1 USD = ${rateFmt(q.mid)} IQD, market rate from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener">IQWealth (iraqsm.com)</a>.` : ''}`);
+  return footNote(`USD totals use today’s rates.${iqdMine() ? ` Dinar: 1 USD = ${rateFmt(iqdMine())} IQD, your own rate.` : q && q.mid ? ` Dinar: 1 USD = ${rateFmt(q.mid)} IQD, market rate from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener">IQWealth (iraqsm.com)</a>.` : ''}`);
 }
 function debtRow(e, b) {
   const out = e.dir === 'out', l = left(e), done = !(l > 0), nm = esc(b.name);
@@ -339,7 +342,7 @@ let bookFromDebt = false;
 function bookSheetHTML(b) {
   return `${grab}<div class="snav"><button class="snav-l" data-act="close">Cancel</button><h2 class="snav-t">${b ? 'Edit book' : 'New book'}</h2><span class="snav-r"><button class="snav-a" data-act="saveBook"${b ? ` data-id="${b.id}"` : ''}>${b ? 'Save' : 'Add'}</button></span></div>
     <div class="dbt-body"><p class="gl">Who is it with?</p><input id="bookName" class="field" type="text" maxlength="40" placeholder="A name, e.g. Ahmed" autocomplete="off" enterkeyhint="done" dir="auto" value="${b ? esc(b.name) : ''}">
-    <p class="fn">The book is called “Me &amp; name”.</p>${b ? `<button class="btn sec mt2" data-act="${b.end ? 'reopenBook' : 'endBook'}" data-id="${b.id}">${b.end ? 'Reopen this book' : 'End this book'}</button>` : ''}${b ? `<button class="btn red mt2" data-act="delBook" data-id="${b.id}">${ic('trash', 18, 2)}Delete this book</button>` : ''}</div>`;
+    <p class="fn">The book is called “Me &amp; name”.</p>${b ? `<button class="btn ${b.end ? 'sec' : 'endb'} mt2" data-act="${b.end ? 'reopenBook' : 'endBook'}" data-id="${b.id}">${b.end ? 'Reopen this book' : 'End this book'}</button>` : ''}${b ? `<button class="btn red mt2" data-act="delBook" data-id="${b.id}">${ic('trash', 18, 2)}Delete this book</button>` : ''}</div>`;
 }
 function openBookSheet(b, fromDebt = false) {
   bookFromDebt = fromDebt;
@@ -375,7 +378,7 @@ function deleteBook(id) {
     persist(); closeAll();
     if (topPage() && topPage().page === 'book') ui.stack.pop();
     render();
-    withUndo(`Deleted · Me & ${b.name}`, before);
+    withUndo(`Deleted · Me & ${b.name}`, before, true);
   } });
 }
 function endBook(id) {
@@ -383,13 +386,13 @@ function endBook(id) {
   if (!b || b.end) return;
   const x = bookSums(b), [nt, cls] = netText(x);
   const now = cls === 'z' ? 'Everything in it is settled.' : `Not settled yet: ${nt.toLowerCase()} ${usdStr(x.net)} USD.`;
-  confirmSheet({ title: `End “Me &amp; ${esc(b.name)}”?`, text: `${now} It moves to Ended and is left out of your totals. Nothing is deleted, and you can reopen it anytime.`, ok: 'End book', onOk: () => {
+  confirmSheet({ title: `End “Me &amp; ${esc(b.name)}”?`, text: `${now} It moves to Ended and is left out of your totals. Nothing is deleted, and you can reopen it anytime.`, ok: 'End book', okCls: 'endb', onOk: () => {
     const before = snapshot();
     b.end = Date.now();
     persist(); closeAll();
     if (topPage() && topPage().page === 'book') ui.stack.pop();
     render();
-    withUndo(`Ended · Me & ${b.name}`, before);
+    withUndo(`Ended · Me & ${b.name}`, before, true);
   } });
 }
 function reopenBook(id) {
@@ -478,7 +481,7 @@ function deleteDebt(id) {
   const before = snapshot();
   S.ledger.entries = LDG().entries.filter(x => x.id !== id);
   persist(); closeAll(); refresh();
-  withUndo(`Deleted · ${money(e.amt, e.cur)} ${e.cur}`, before);
+  withUndo(`Deleted · ${money(e.amt, e.cur)} ${e.cur}`, before, true);
 }
 function openSettle(e) {
   const b = bookById(e.b);
@@ -539,13 +542,32 @@ function openLedgerSummary() {
 }
 function openIqdInfo() { openSheet(iqdInfoHTML(), { cls: 'lsh', kind: 'iqd' }); }
 function iqdInfoHTML() {
-  const q = S.settings.iqd, m = iqdRate();
+  const q = S.settings.iqd, m = iqdRate(), mine = iqdMine(), mk = iqdMarket();
   return `${grab}<div class="sh-head"><h2>Dinar rate</h2><p>IQD always goes through the US dollar.</p></div>
-    <div class="pb"><div class="k">${q && q.mid ? 'Market rate, Baghdad' : 'Dinar rate'}</div><div class="v">${m ? rateFmt(m) : '–'}<small>IQD</small></div>
-      <div class="s">${q && q.mid ? `for 1 USD${q.pub ? ` · published ${fDay(q.pub)}` : ''}` : 'Not loaded yet'}</div></div>
-    <p class="fn">${q && q.mid ? `Data from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener">IQWealth (iraqsm.com)</a>, checked ${ago(q.at)}.${q.off ? ` Official rate: ${nfmt(q.off)}.` : ''}` : 'The app gets the market rate from IQWealth (iraqsm.com) when you are online.'} Used in the Ledger and for expenses paid in cash.</p>
+    <div class="pb"><div class="k">${mine ? 'Your rate' : mk ? 'Market rate, Baghdad' : 'Dinar rate'}</div><div class="v">${m ? rateFmt(m) : '–'}<small>IQD</small></div>
+      <div class="s">${mine ? `for 1 USD${mk ? ` · market rate ${rateFmt(mk)}` : ''}` : mk ? `for 1 USD${q.pub ? ` · published ${fDay(q.pub)}` : ''}` : 'Not loaded yet'}</div></div>
+    <p class="fn">${mk ? `Data from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener">IQWealth (iraqsm.com)</a>, checked ${ago(q.at)}.${q.off ? ` Official rate: ${nfmt(q.off)}.` : ''}` : 'The app gets the market rate from IQWealth (iraqsm.com) when you are online.'} ${mine ? 'Your rate is used instead, in the Ledger and for expenses paid in cash.' : 'Used in the Ledger and for expenses paid in cash.'}</p>
+    <p class="gl">Your rate</p><div class="list">${iqdMineRow()}</div>
     <p class="gl">Iraqi card</p><div class="list"><div class="row"><span class="row-b"><span class="row-t">1 USD on the Iraqi card</span><span class="row-s">For expenses saved with “Iraqi card”</span></span><input id="cardRate" class="field rate-in" type="text" inputmode="decimal" value="${S.settings.cardRate}" aria-label="IQD for 1 USD on the Iraqi card"><span class="row-v">IQD</span></div></div>
     <div class="sh-acts"><button class="btn" data-act="saveCardRate">Save</button><button class="btn sec" data-act="iqdRefresh">${ic('refresh', 17, 2.4)}Check the market rate now</button></div>`;
+}
+function iqdMineRow() {
+  const mine = iqdMine(), mk = iqdMarket();
+  return `<div class="row wrap"><span class="row-b"><span class="row-t">1 USD = your rate</span><span class="row-s">${mine ? 'In use instead of the market rate. Clear it to go back.' : 'If IQWealth is down or wrong. Leave it empty to use the market rate.'}</span></span><input id="iqdMine" class="field rate-in" type="text" inputmode="decimal" value="${mine || ''}" placeholder="${mk ? rateFmt(mk) : 'e.g. 1,690'}" aria-label="Your IQD for 1 USD"><span class="row-v">IQD</span></div>`;
+}
+// Settings > Exchange rates: the Iraqi dinar market rate, and your own rate for when IQWealth is down
+function iqdRatesHTML() {
+  const q = S.settings.iqd, mk = iqdMarket(), mine = iqdMine();
+  return groupLabel('Iraqi dinar, market') + `<div class="list"><button class="row set" data-act="iqdInfo"><span class="cb">IQD</span><span class="row-b"><span class="row-t">1 USD = ${mk ? rateFmt(mk) : '–'} IQD</span><span class="row-s">${mk ? `IQWealth${q.pub ? ` · published ${fDay(q.pub)}` : ''}${mine ? ' · not in use' : ''}` : 'Can’t load the market rate right now'}</span></span>${chev()}</button>${iqdMineRow()}</div>`
+    + `<div class="pg-acts"><button class="btn" data-act="saveIqdMine">Save my rate</button>${mine ? '<button class="btn plain" data-act="clearIqdMine">Use the market rate again</button>' : ''}</div>`;
+}
+function readIqdMine() {
+  const el = $('#iqdMine');
+  if (!el) return null;
+  const raw = String(el.value || '').replace(/[^\d.]/g, '');
+  if (!raw) return 0;
+  const v = +raw;
+  return v >= 100 && v <= 100000 ? Math.round(v * 100) / 100 : -1;
 }
 // while you check the rate by hand, the sheet keeps its loading circle and check mark until they are done
 let iqdManual = false;
@@ -617,10 +639,22 @@ const LEDGER_A = {
     });
   },
   saveCardRate() {
-    const v = +String(($('#cardRate') || {}).value || '').replace(/[^\d.]/g, '');
+    const v = +String(($('#cardRate') || {}).value || '').replace(/[^\d.]/g, ''), y = readIqdMine();
     if (!(v >= 100 && v <= 100000)) { toast('Type the IQD you pay for 1 USD, e.g. 1560.'); return; }
-    S.settings.cardRate = Math.round(v * 100) / 100; persist(); closeSheet(); refresh(); toast(`Iraqi card: 1 USD = ${nfmt(S.settings.cardRate)} IQD`);
+    if (y === -1) { toast('Type your IQD for 1 USD, e.g. 1690, or leave it empty.'); return; }
+    const had = iqdMine();
+    S.settings.cardRate = Math.round(v * 100) / 100;
+    if (y !== null) S.settings.iqdMine = y;
+    persist(); closeSheet(); refresh();
+    toast(y && y !== had ? `Your dinar rate: 1 USD = ${rateFmt(y)} IQD` : !y && had ? 'Back to the market rate from IQWealth' : `Iraqi card: 1 USD = ${nfmt(S.settings.cardRate)} IQD`);
   },
+  saveIqdMine() {
+    const y = readIqdMine();
+    if (y === -1) { toast('Type your IQD for 1 USD, e.g. 1690.'); return; }
+    if (!y) { LEDGER_A.clearIqdMine(); return; }
+    S.settings.iqdMine = y; persist(); refresh(); toast(`Your dinar rate: 1 USD = ${rateFmt(y)} IQD`);
+  },
+  clearIqdMine() { S.settings.iqdMine = 0; persist(); refresh(); toast('Back to the market rate from IQWealth'); },
   themes() { go('themes'); },
   lookHide(el) { const h = S.settings.hiddenLooks || (S.settings.hiddenLooks = []); if (!h.includes(el.dataset.v)) h.push(el.dataset.v); write(); refresh(); },
   lookShow(el) { S.settings.hiddenLooks = (S.settings.hiddenLooks || []).filter(k => k !== el.dataset.v); write(); refresh(); }

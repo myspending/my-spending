@@ -4,9 +4,9 @@
 (() => {
 'use strict';
 
-const VERSION = '2.4.1';
+const VERSION = '2.4.2';
 const RELEASED = '';   // the day this version was made (filled in by the build)
-const NOTES = 'Ledger card colors: the amount is black on Lime (white on dark cards) when you will get back, and red when you will give back.|Each person page shows the amount in US dollars, Iraqi dinars and Egyptian pounds.|End a book from its page: it moves to Ended under your books and is no longer counted in your totals. Nothing is deleted, and you can reopen it.';   // what is new in this version, one line per |
+const NOTES = 'Exchange rates: type your own dinar rate for when IQWealth is down. It is used instead of the market rate until you clear it.|Person page: the amounts in IQD and EGP now show under the USD amount, in the same style.|Each book shows the day it started.|Lime theme: messages at the bottom are lime with black text, and red text when something is ended or deleted. End buttons are lime with red text.|Settings: Version shows only the number.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported

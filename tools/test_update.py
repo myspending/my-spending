@@ -14,7 +14,7 @@ def check(ok, msg):
     if not ok: fails.append(msg)
 
 DIST = '/home/claude/dist2/My Spending'
-OLD = '/home/claude/build2/old-2.4.0'          # the version on the user's phone now
+OLD = '/home/claude/build2/old-2.4.1'          # the version on the user's phone now
 ROOT = tempfile.mkdtemp(prefix='ms-upd-')
 APP = os.path.join(ROOT, 'app')
 PORT = 8791
@@ -118,11 +118,11 @@ async def main():
         async with async_playwright() as p:
             b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
 
-            print(f'A. The phone has 2.4.0; GitHub gets {CUR}')
+            print(f'A. The phone has 2.4.1; GitHub gets {CUR}')
             publish(src=OLD)
             await asyncio.sleep(0.5)
             ctx, pg, logs = await fresh_phone(b, 'iPhone-old')
-            check(await pg.evaluate("window.__ms.version") == '2.4.0', 'starts on 2.4.0')
+            check(await pg.evaluate("window.__ms.version") == '2.4.1', 'starts on 2.4.1')
             n0 = await pg.evaluate(N)
             publish()
             offer, after, steps, toasts = await update_to(pg, logs, f'Updated to {CUR}')

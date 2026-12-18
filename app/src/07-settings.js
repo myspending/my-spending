@@ -5,8 +5,6 @@ TABS.settings = () => {
   const cc = CARD_COLORS.find(c => c[0] === st.cardColor) || CARD_COLORS[0];
   const gh = ghConnected() ? (st.gh.lastError ? '<span class="warn-dot"></span>Check' : st.gh.auto ? 'On' : 'Manual') : 'Off';
   const lastB = Math.max(st.lastBackupAt || 0, st.gh.lastAt || 0);
-  let kb = 0;
-  try { kb = Math.max(1, Math.round((localStorage.getItem(KEY) || '').length / 1024)); } catch (e) { kb = 0; }
   return largeHeader('Settings') +
     brandLabel('spending') + `<div class="list">
       ${r('themes', 'sliders', 'linear-gradient(160deg,#D9FF5A,#86D21F)', 'Theme', esc(nameOf(LOOKS, st.look)))}
@@ -34,7 +32,7 @@ TABS.settings = () => {
       ${r('csv', 'table', '#34C759', 'Export CSV')}</div>` +
     groupLabel('About') + `<div class="list">
       ${r('checkUpdate', 'refresh', '#007AFF', 'Check for updates')}
-      <div class="row set">${setIcon('info', '#8E8E93')}<span class="row-b"><span class="row-t">Version</span><span class="row-s">${plural(countItems(S), 'expense')} · ${plural(S.periods.length, 'period')} · ${kb} KB</span></span><span class="row-v">${VERSION}</span></div>
+      <div class="row set">${setIcon('info', '#8E8E93')}<span class="row-b"><span class="row-t">Version</span></span><span class="row-v">${VERSION}</span></div>
       ${r('help', 'help', '#FF2D55', 'Help')}</div>` +
     `<button class="btn red mt2" data-act="erase">${ic('trash', 18, 2)}Erase all data</button>`;
 };
@@ -122,6 +120,7 @@ PAGES.rates = () => {
     `<div class="list"><div class="row set"><span class="row-b"><span class="row-t">Get rates online</span><span class="row-s">Updated daily. Free, no account needed.</span></span>${toggle(st.rateAuto, 'rateAutoT')}</div>
     <button class="row set" data-act="ratesNow">${setIcon('refresh', '#30B0C7')}<span class="row-b"><span class="row-t">Update now</span><span class="row-s">${t ? `Last updated ${whenText(t.at)}${t.date ? ` · rates of ${esc(t.date)}` : ''}` : 'Not downloaded yet'}</span></span></button></div>` +
     groupLabel(`Against ${m}`) + `<div class="list">${list.length ? list.map(row).join('') : '<div class="row set"><span class="row-b"><span class="row-s">Add favorite currencies to see their rates here.</span></span></div>'}</div>` +
+    iqdRatesHTML() +
     footNote('When you add an expense in another currency, it’s converted to the period’s currency with the latest rate. You can change the rate for any single expense. Sources: currency-api (fawazahmed0) and ExchangeRate-API.');
 };
 PAGES.help = () => navBar('') + bigTitle('Help') + `<div class="faq">

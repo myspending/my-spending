@@ -617,7 +617,7 @@ function undoImport(id) {
       S.categories = S.categories.filter(c => !(rec.cats || []).includes(c.id) || inUse.has(c.id));
       S.settings.imports = S.settings.imports.filter(x => x.id !== id);
       persist(); render();
-      withUndo('Import removed', before);
+      withUndo('Import removed', before, true);
     }
   });
 }

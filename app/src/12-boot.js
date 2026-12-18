@@ -194,7 +194,7 @@ const A = {
     const before = snapshot();
     p.items = p.items.filter(i => i.id !== a.editId);
     persist(); closeAll(); render();
-    withUndo('Expense deleted', before);
+    withUndo('Expense deleted', before, true);
   },
   editRate() { if (addState) openRateEdit(); },
   rateOk() {
@@ -290,7 +290,7 @@ const A = {
         persist();
         ui.stack = ui.stack.filter(x => !(x.page === 'period' && x.id === p.id) && !(x.page === 'compare' && (x.a === p.id || x.b === p.id)));
         render();
-        withUndo('Period deleted', before);
+        withUndo('Period deleted', before, true);
       }
     });
   },

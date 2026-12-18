@@ -266,7 +266,7 @@ function deleteCat() {
       for (const p of S.periods) for (const it of p.items) if (it.cat === c.id) it.cat = 'other';
       S.categories = S.categories.filter(x => x.id !== c.id);
       persist(); closeAll(); render();
-      withUndo(`“${c.name}” deleted`, before);
+      withUndo(`“${c.name}” deleted`, before, true);
     }
   });
 }

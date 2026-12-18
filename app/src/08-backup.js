@@ -267,7 +267,7 @@ function mergeStates(L, R) {
   M.ledger = { books: books.map(b => JSON.parse(JSON.stringify(b))), entries: Array.from(le.values()).filter(e => bset.has(e.b) && !gone('e', e.id, e.u)).map(e => JSON.parse(JSON.stringify(e))) };
   // settings shared by all devices (card color, main currency, favorites, your exchange rates)
   const ls = (L.sync && L.sync.setU) || 0, rs = (R.sync && R.sync.setU) || 0;
-  if (rs > ls) for (const k of SHARED_SETTINGS) M.settings[k] = JSON.parse(JSON.stringify(R.settings[k]));
+  if (rs > ls) for (const k of SHARED_SETTINGS) if (R.settings[k] !== undefined) M.settings[k] = JSON.parse(JSON.stringify(R.settings[k]));
   M.sync = { del, orderU: Math.max(lo, ro), setU: Math.max(ls, rs) };
   return normalize(M);
 }
