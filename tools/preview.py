@@ -1,0 +1,27 @@
+import asyncio, json
+from playwright.async_api import async_playwright
+exec(open('/home/claude/build2/test2.py').read().split("async def main():")[0])
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
+        ctx = await new_ctx(b)
+        pg = await ctx.new_page()
+        await pg.goto(URL)
+        await pg.wait_for_selector('.ob')
+        await pg.add_style_tag(content='#toast{display:none!important}')
+        await pg.evaluate("window.__ms.state = window.__seed2()")
+        await pg.wait_for_timeout(500)
+        await pg.screenshot(path=f'{OUT}/p1.png')
+        await pg.click('.tb-add'); await pg.wait_for_selector('.sheet.full.shown')
+        await pg.click('.cur-chip'); await pg.click('.cur-list [data-code="USD"]')
+        await pg.wait_for_function("document.querySelector('#addSub').textContent.includes('≈')")
+        await keypad(pg, '10'); await pg.click('.ag[data-cat="coffee"]'); await pg.fill('#note', 'Coffee in Dubai')
+        await pg.wait_for_timeout(500); await pg.screenshot(path=f'{OUT}/p2.png')
+        await pg.click('.sheet.full [data-act="close"]'); await wait_sheet_gone(pg)
+        await pg.evaluate("(() => { const s = window.__seed2(); const c = s.periods[0]; c.end = Date.now() - 3600e3; c.name = 'December'; s.periods.push({ id: 'pn', name: '', start: Date.now() - 1800e3, end: null, currency: 'EGP', items: [] }); window.__ms.state = s; })()")
+        await tab(pg, 'periods'); await pg.click('[data-act="compare"]'); await pg.wait_for_selector('.cmpsel')
+        await pg.wait_for_timeout(400); await pg.screenshot(path=f'{OUT}/p3.png')
+        await pg.evaluate("(() => { const s = window.__seed2(); s.settings.appearance = 'dark'; window.__ms.state = s; })()")
+        await tab(pg, 'home'); await pg.wait_for_timeout(500); await pg.screenshot(path=f'{OUT}/p4.png')
+        await b.close()
+asyncio.run(main())
