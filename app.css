@@ -1017,8 +1017,13 @@ html[data-splash="shine"][data-card="champagne"] .sp-lime,html[data-splash="boun
 .lgc .lg1 .k{display:block;font-size:13.5px;font-weight:700}
 .lgc .lg1 .v{display:block;font-size:40px;font-weight:800;letter-spacing:-.04em;line-height:1.08;white-space:nowrap}
 .lgc .lg1 .v small{font-size:16px;font-weight:700;margin-left:4px;letter-spacing:0}
-.lgc .lg1.g{color:#7DFF9E}.lgc .lg1.r{color:#FF8A80}
-.lgc.lt-card .lg1.g{color:#12703A}.lgc.lt-card .lg1.r{color:#C0262D}
+/* Ledger card: what you get back in the card's own ink (black on Lime, white on dark cards); what you give back in red */
+.lgc .lg1.g,.lgc .lg1.z{color:inherit}.lgc .lg1.z{opacity:.85}
+.lgc .lg1.r{color:#FF7A70}
+.lgc.lt-card .lg1.r{color:#C4161C}
+.lgc:is(.k-ruby,.k-burgundy,.k-orange) .lg1.r{color:inherit}
+.lgc:is(.k-ruby,.k-burgundy,.k-orange) .lg1.r .k{display:inline-block;background:#fff;color:#C4161C;padding:3px 10px;border-radius:99px;margin-bottom:4px}
+.pk .pk-r.r{color:#FF7A70}.pk.lt-card .pk-r.r{color:#C4161C}.pk:is(.k-ruby,.k-burgundy,.k-orange) .pk-r.r{color:inherit}
 .lgc .lg2f{bottom:16px}
 .pa-c{bottom:auto;top:46px}
 .pa-p .pa-s{font-size:12px;text-transform:none;letter-spacing:0;opacity:.92;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1039,8 +1044,16 @@ html[data-splash="shine"][data-card="champagne"] .sp-lime,html[data-splash="boun
 .pc-v small{font-size:12.5px;font-weight:700;margin-left:3px;opacity:.85;letter-spacing:0}
 .pc-lines{display:flex;flex-direction:column;gap:2px;margin-top:6px;font-size:13px;opacity:.95}
 .pc-lines b{font-weight:700}
-.pc-net{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:10px 12px;border-radius:14px;font-size:14px;font-weight:700}
-.pc-net b{font-size:17px;font-weight:800;white-space:nowrap}
+.pc-net{margin-top:10px;padding:10px 12px;border-radius:14px;font-size:14px;font-weight:700}
+.pc-n1{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pc-n1 b{font-size:17px;font-weight:800;white-space:nowrap}
+.pc-n2{text-align:right;font-size:13px;font-weight:600;opacity:.8;margin-top:2px;font-variant-numeric:tabular-nums}
+.pcb-alt{font-size:14px;font-weight:600;margin-top:2px;opacity:.85}.pcb-alt.g{color:var(--green)}.pcb-alt.r{color:var(--red)}
+.ended-bn{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 16px 10px;padding:10px 12px 10px 14px;border-radius:14px;background:var(--fill);font-size:14px;font-weight:600;color:var(--mut)}
+.ended-bn .pill{flex:none;background:var(--card);color:var(--ink)}
+.ebk-dot{flex:none;width:30px;height:30px;border-radius:9px;background:linear-gradient(160deg,var(--a),var(--b));opacity:.55}
+.list.ended .row-t{color:var(--mut)}
+.btn.end-bk{margin:18px 16px 0;width:calc(100% - 32px)}
 .pc-card .pc-net{background:rgba(255,255,255,.93)}
 .pc-net.g{color:#13803F}.pc-net.r{color:#D12B22}.pc-net.z{color:#6B6B70}
 .pc-table{background:var(--card);padding:4px 14px 12px}
