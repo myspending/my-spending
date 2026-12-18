@@ -67,6 +67,10 @@ shutil.copy(f'{SRC}/fonts/OFL-GreatVibes.txt', f'{DIST}/sign-font-license.txt')
 shutil.copy(f'{SRC}/fonts/brand-my.woff2', f'{DIST}/brand-my.woff2')
 shutil.copy(f'{SRC}/fonts/brand-sp.woff2', f'{DIST}/brand-sp.woff2')
 shutil.copy(f'{SRC}/fonts/OFL-Brand.txt', f'{DIST}/brand-font-license.txt')
+# the Ledger's Notebook look: Caveat and Playfair Display subsets (SIL OFL 1.1) and their licence
+shutil.copy(f'{SRC}/fonts/nb-hand.woff2', f'{DIST}/nb-hand.woff2')
+shutil.copy(f'{SRC}/fonts/nb-serif.woff2', f'{DIST}/nb-serif.woff2')
+shutil.copy(f'{SRC}/fonts/OFL-Notebook.txt', f'{DIST}/notebook-font-license.txt')
 
 # checks
 for f in ['app.js', 'pdf.js', 'sw.js']:
@@ -80,7 +84,7 @@ cached = re.findall(r"'([\w.-]+\.(?:html|css|js|webmanifest|png|woff2))'", sw)
 for f in cached:
     assert os.path.exists(f'{DIST}/{f}'), f'service worker caches a missing file: {f}'
 shipped = set(os.listdir(DIST))
-assert shipped - set(cached) == {'sw.js', 'sign-font-license.txt', 'brand-font-license.txt'}, shipped - set(cached)
+assert shipped - set(cached) == {'sw.js', 'sign-font-license.txt', 'brand-font-license.txt', 'notebook-font-license.txt'}, shipped - set(cached)
 ver_app = re.search(r"const VERSION = '([\d.]+)'", app).group(1)
 ver_sw = re.search(r"const VERSION = '([\d.]+)'", sw).group(1)
 assert ver_app == ver_sw, (ver_app, ver_sw)

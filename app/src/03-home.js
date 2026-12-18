@@ -48,10 +48,26 @@ function catStack(p, st) {
   });
   return `<div class="cstack" style="height:${(n - 1) * s + H}px">${cards.join('')}</div>`;
 }
+// the latest expenses: today and yesterday each with its total, then older ones
+function recentHTML(p) {
+  const items = sortItems(p.items), t0 = sod(Date.now()), y0 = sod(addDays(t0, -1));
+  const td = items.filter(it => sod(it.ts) === t0), yd = items.filter(it => sod(it.ts) === y0);
+  const older = items.filter(it => sod(it.ts) < y0).slice(0, isWide() ? 8 : 5);
+  const see = `<button class="lnk" data-act="openPeriod" data-id="${p.id}" data-to="exp">See all</button>`;
+  const tot = list => `<span class="dh-t">${money(list.reduce((s, it) => s + it.amt, 0), p.currency)} ${esc(p.currency)}</span>`;
+  const grp = (title, list, right, mode) => `<div class="sh dh"><h2>${title}</h2><div class="sh-r">${right}</div></div><div class="list">${list.map(it => itemRow(it, p, mode)).join('')}</div>`;
+  let h = '';
+  if (td.length) h += grp('Today', td, tot(td), 'day');
+  if (yd.length) h += grp('Yesterday', yd, tot(yd), 'day');
+  if (older.length) h += grp('Recent', older, see, 'recent');
+  else h += `<div class="dh-see">${see}</div>`;
+  return h;
+}
 TABS.home = () => {
   const p = cur(), st = stats(p);
+  if (ui.ledger) return ledgerHome(p, st);
   let h = largeHeader('My Spending', iconBtn('filter', 'filter', 'Filter by dates') + iconBtn('pdf', 'pdf', 'Export PDF report', ` data-id="${p.id}"`));
-  let g = `<div class="h-card"><div class="mcw">${mainCardHTML(p, { st, act: 'openPeriod', details: true })}</div></div>`;
+  let g = `<div class="h-card">${homeCards(p, st, false)}</div>`;
   g += `<div class="h-tiles">${tilesHTML(p, st)}</div>`;
   const nudge = backupNudge();
   if (nudge) g += `<div class="h-nudge">${nudge}</div>`;
@@ -61,8 +77,7 @@ TABS.home = () => {
   }
   const hide = S.settings.hideCats;
   g += `<div class="h-cats">${secHead('Categories', `<button class="pill" data-act="toggleCats" aria-pressed="${!hide}">${ic(hide ? 'eye' : 'eyeOff', 15, 2.2)}${hide ? 'Show' : 'Hide'}</button><button class="lnk" data-act="allCats" data-pid="${p.id}">See all</button>`)}${hide ? '' : catStack(p, st)}</div>`;
-  g += `<div class="h-recent">${secHead('Recent', `<button class="lnk" data-act="openPeriod" data-id="${p.id}" data-to="exp">See all</button>`)}
-    <div class="list">${sortItems(p.items).slice(0, isWide() ? 8 : 5).map(it => itemRow(it, p, 'recent')).join('')}</div></div>`;
+  g += `<div class="h-recent">${recentHTML(p)}</div>`;
   return h + `<div class="hgrid${hide ? ' nocats' : ''}">${g}</div>`;
 };
 

@@ -4,9 +4,9 @@
 (() => {
 'use strict';
 
-const VERSION = '2.2.3';
+const VERSION = '2.3.0';
 const RELEASED = '';   // the day this version was made (filled in by the build)
-const NOTES = 'New app icon: bold lime my spending. To see it on your Home Screen, add the app again from Safari.|New Lime theme, made from the icon: Settings > Theme > Lime. It also turns on the Lime card and the Lime opening animation.|New card color: Lime.|New opening animation: Lime.';   // what is new in this version, one line per |
+const NOTES = 'New: My Ledger. A book for each person: what you gave each other, in any currency, with totals in USD. Open it from the card behind your spending card, or by swiping it (Settings > Ledger).|New expenses keep their value in USD and IQD from the day you add them. Save with Paid cash (market rate) or Iraqi card (1,560 IQD per USD; change it in Settings > Ledger > Dinar rate).|Details shows the totals of the period in your currency, in USD and in IQD.|Home shows Today, Yesterday and Recent.|10 new themes in Settings > Theme. Remove the ones you do not want with Manage.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -143,6 +143,21 @@ const CARD_HEX = { sapphire: ['#5B7BEA', '#2C44B0', '#111B57'], emerald: ['#36B0
   pearl: ['#FFFFFF', '#E4F2F8', '#F0EDF9'], rose: ['#FBE2DC', '#DDA9A0', '#B27C74'], ruby: ['#E2506A', '#A31E36', '#4E0915'], orange: ['#FFB061', '#F26A00', '#8A3300'],
   amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'], lime: ['#E4FF6B', '#B6F23A', '#86D21F'] };
 const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold' || c === 'lime';
+// themes: [id, name, swatch, the card color it comes with, background in light mode]
+const LOOKS = [
+  ['classic', 'Classic', 'linear-gradient(160deg,#5B7BEA,#2C44B0)', '', '#F2F2F7'],
+  ['lime', 'Lime', 'linear-gradient(160deg,#E4FF6B,#B6F23A 50%,#86D21F)', 'lime', '#F1F5E8'],
+  ['ocean', 'Ocean', 'linear-gradient(160deg,#8FE9FF,#2EC4FF 50%,#0A6FB0)', 'sapphire', '#EAF3F8'],
+  ['sunset', 'Sunset', 'linear-gradient(160deg,#FFC58F,#FF8A4C 50%,#F2512B)', 'orange', '#FBF1EA'],
+  ['royal', 'Royal', 'linear-gradient(160deg,#E0CCFF,#B98AFF 50%,#8A4FE8)', 'amethyst', '#F3EFFA'],
+  ['desert', 'Desert', 'linear-gradient(160deg,#F8E2A0,#E8B84F 50%,#C28E25)', 'gold', '#F6F1E6'],
+  ['midnight', 'Midnight', 'linear-gradient(160deg,#2C2C2E,#04140D 55%,#3DFFB5)', 'emerald', '#000000'],
+  ['rose', 'Rose', 'linear-gradient(160deg,#FFC1D9,#FF6FA5 50%,#E23D7E)', 'rose', '#FBEFF3'],
+  ['forest', 'Forest', 'linear-gradient(160deg,#A8E6B8,#3FBF6A 50%,#1F8A47)', 'emerald', '#EEF4EE'],
+  ['ruby', 'Ruby', 'linear-gradient(160deg,#FFB0A8,#FF5A4F 50%,#D62828)', 'ruby', '#FBF0EE'],
+  ['mono', 'Mono', 'linear-gradient(160deg,#8E8E93,#3A3A3C 50%,#111113)', 'titanium', '#F2F2F4'],
+  ['coffee', 'Coffee', 'linear-gradient(160deg,#E6C2A0,#C08552 50%,#8C5A33)', 'gold', '#F5EFE8']
+];
 
 /* ---------------- small helpers ---------------- */
 const $ = (s, r = document) => r.querySelector(s);

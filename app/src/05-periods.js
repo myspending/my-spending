@@ -38,6 +38,7 @@ PAGES.period = pg => {
   ];
   h += `<div class="stats">${cells.map(([k, v]) => `<div><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div>`;
   const act = (a, icon, bg, label, sub = '', red = false, extra = '') => `<button class="row set" data-act="${a}" data-id="${p.id}"${extra}>${setIcon(icon, bg)}<span class="row-b"><span class="row-t${red ? ' red' : ''}">${label}</span>${sub ? `<span class="row-s">${sub}</span>` : ''}</span>${chev()}</button>`;
+  h += periodTotals(p, st);
   h += groupLabel('Actions') + '<div class="list">';
   if (isCur) h += act('startDate', 'calendar', '#FF9500', 'Change start date', `Now ${fMDY(p.start)}`);
   else h += act('addTo', 'plus', '#34C759', 'Add a missed expense', 'Dated inside this period');

@@ -14,7 +14,7 @@ def check(ok, msg):
     if not ok: fails.append(msg)
 
 DIST = '/home/claude/dist2/My Spending'
-OLD = '/home/claude/build2/old-2.2.2'          # the version on the user's phone now
+OLD = '/home/claude/build2/old-2.2.3'          # the version on the user's phone now
 ROOT = tempfile.mkdtemp(prefix='ms-upd-')
 APP = os.path.join(ROOT, 'app')
 PORT = 8791
@@ -118,11 +118,11 @@ async def main():
         async with async_playwright() as p:
             b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
 
-            print(f'A. The phone has 2.2.2; GitHub gets {CUR}')
+            print(f'A. The phone has 2.2.3; GitHub gets {CUR}')
             publish(src=OLD)
             await asyncio.sleep(0.5)
             ctx, pg, logs = await fresh_phone(b, 'iPhone-old')
-            check(await pg.evaluate("window.__ms.version") == '2.2.2', 'starts on 2.2.2')
+            check(await pg.evaluate("window.__ms.version") == '2.2.3', 'starts on 2.2.3')
             n0 = await pg.evaluate(N)
             publish()
             offer, after, steps, toasts = await update_to(pg, logs, f'Updated to {CUR}')
@@ -160,10 +160,10 @@ async def main():
             await close_sheet(pg); await pg.unroute('**/sw.js?check=*')
 
             print('B3. Update available, then "Not now"')
-            publish('2.3.0', date='2026-12-20', notes=['First new thing', 'Second new thing'])
+            publish('2.4.0', date='2026-12-20', notes=['First new thing', 'Second new thing'])
             await pg.click('[data-act="checkUpdate"]')
             s = await sheet(pg, 'Update available')
-            check(s['icon'] == 'new' and s['sub'] == 'Version 2.3.0 · Dec 20, 2026', f'version and date: "{s["sub"]}"')
+            check(s['icon'] == 'new' and s['sub'] == 'Version 2.4.0 · Dec 20, 2026', f'version and date: "{s["sub"]}"')
             check(s['news'] == ['First new thing', 'Second new thing'], f"what's new, from GitHub: {s['news']}")
             check(s['note'] == 'Your data stays on this iPhone. Before updating, a safety copy is kept.', f'"{s["note"]}"')
             check(s['buttons'] == ['Update now', 'Not now'], f'asks first: {s["buttons"]}')
@@ -188,13 +188,13 @@ async def main():
             await close_sheet(pg)
 
             print('B5. Real update after "Update now"')
-            publish('2.3.0', date='2026-12-20', notes=['First new thing', 'Second new thing'])
-            offer, after, steps, toasts = await update_to(pg, logs, 'Updated to 2.3.0')
+            publish('2.4.0', date='2026-12-20', notes=['First new thing', 'Second new thing'])
+            offer, after, steps, toasts = await update_to(pg, logs, 'Updated to 2.4.0')
             print('   ', steps)
-            check(await pg.evaluate("window.__ms.version") == '2.3.0', 'the new version is running')
+            check(await pg.evaluate("window.__ms.version") == '2.4.0', 'the new version is running')
             check('Backup to GitHub GitHub sync is off [-]' in steps and f'Safety copy on this phone {n0} expenses kept safe [ok]' in steps
-                  and 'Downloading version 2.3.0' in steps and 'Restarting' in steps, 'steps: GitHub (off), safety copy, download, restart')
-            check(after['title'] == 'Updated to 2.3.0' and after['sub'] == f'Your data is safe · {n0} expenses', f'after: "{after["title"]}" / "{after["sub"]}"')
+                  and 'Downloading version 2.4.0' in steps and 'Restarting' in steps, 'steps: GitHub (off), safety copy, download, restart')
+            check(after['title'] == 'Updated to 2.4.0' and after['sub'] == f'Your data is safe · {n0} expenses', f'after: "{after["title"]}" / "{after["sub"]}"')
             check(after['news'] == ['First new thing', 'Second new thing'], f"what's new after: {after['news']}")
             check(await pg.evaluate(N) == n0, 'nothing lost')
             check(not any('was updated' in x for x in toasts), 'no second "was updated" message')
@@ -206,8 +206,8 @@ async def main():
             publish()
             ctx, pg, logs = await fresh_phone(b, 'iPhone')
             n0 = await pg.evaluate(N)
-            publish('2.3.1', WIPE)
-            _, after, steps, _t = await update_to(pg, logs, 'Updated to 2.3.1')
+            publish('2.4.1', WIPE)
+            _, after, steps, _t = await update_to(pg, logs, 'Updated to 2.4.1')
             check(await pg.evaluate("sessionStorage.getItem('w1')") == '1', '(the new version really wiped the data)')
             check(await pg.evaluate(N) == n0, f'all {n0} expenses are back')
             check(after['sub'] == f'Your data was put back from the safety copy · {n0} expenses', f'"{after["sub"]}"')
@@ -234,8 +234,8 @@ async def main():
             await pg.evaluate("(() => { const s = window.__ms.state; const p = s.periods[s.periods.length - 1]; const it = JSON.parse(JSON.stringify(p.items[0])); it.id = 'upd-test-1'; it.n = 'Before update'; p.items.push(it); window.__ms.state = s; })()")
             n1 = await pg.evaluate(N)
             puts = sum(1 for m, _ in gh.log if m == 'PUT')
-            publish('2.3.2', WIPE_ALL)
-            offer, after, steps, _t = await update_to(pg, logs, 'Updated to 2.3.2')
+            publish('2.4.2', WIPE_ALL)
+            offer, after, steps, _t = await update_to(pg, logs, 'Updated to 2.4.2')
             print('   ', steps)
             check(offer['note'] == 'Your data stays on this iPhone. Before updating, it’s saved to GitHub and a safety copy is kept.', f'"{offer["note"]}"')
             check('Backup to GitHub Up to date [ok]' in steps, 'backed up to GitHub first')
@@ -249,15 +249,15 @@ async def main():
             check('Off' not in gh_row, f'GitHub sync still connected ({gh_row.split(chr(10))[-1]})')
 
             print('B9. Safety copy unavailable: missing expenses come back from GitHub')
-            publish('2.3.3', DROP)
-            _, after, steps, _t = await update_to(pg, logs, 'Updated to 2.3.3')
+            publish('2.4.3', DROP)
+            _, after, steps, _t = await update_to(pg, logs, 'Updated to 2.4.3')
             check(await pg.evaluate("sessionStorage.getItem('w3')") == '1', '(the new version really dropped expenses and the safety copy)')
             check(await pg.evaluate(N) == n1 and after['sub'] == f'Your data was put back from GitHub · {n1} expenses', f'"{after["sub"]}"')
             await close_sheet(pg)
 
             print('B10. Disconnect removes the safety copy (and the key in it)')
-            publish('2.3.4')
-            _, after, steps, _t = await update_to(pg, logs, 'Updated to 2.3.4')
+            publish('2.4.4')
+            _, after, steps, _t = await update_to(pg, logs, 'Updated to 2.4.4')
             check(after['sub'] == f'Your data is safe · {n1} expenses', 'normal update while connected')
             await close_sheet(pg)
             check(await pg.evaluate("window.__ms.safetyLoad().then(r => r && r.token)") == TOK, 'the safety copy holds the key, on this phone only')

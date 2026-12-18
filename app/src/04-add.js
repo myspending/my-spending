@@ -28,11 +28,11 @@ function openAdd(item, period, opts = {}) {
       <span class="snav-r">${item ? `<button class="snav-a red" data-act="delItem">Delete</button>` : ''}</span></div>
     <div class="add-scroll">
       <div class="amt-wrap"><div class="amt-line"><span id="amtV" class="amt zero">0</span><button class="cur-chip" data-act="addCur">${esc(a.cur)}${ic('down', 15, 2.4)}</button></div>
-        <p id="addSub" class="add-sub"></p></div>
+        <p id="addSub" class="add-sub"></p><p id="addFx" class="add-sub fx"></p></div>
       <div id="addCats" class="add-cats" role="group" aria-label="Category"></div>
       <div class="add-fields"><input id="note" class="field grow" type="text" maxlength="120" placeholder="Note (optional)" autocomplete="off" enterkeyhint="done" dir="auto" value="${esc(a.note)}">
         <button class="field when" data-act="when">${ic('calendar', 16, 2)}<span id="whenTxt"></span></button></div>
-      <div class="save-wrap"><button id="saveBtn" class="btn save" data-act="saveItem" disabled>Type the amount</button></div>
+      <div class="save-wrap save2"><button id="saveBtn" class="btn save" data-act="saveItem" data-m="cash" disabled>Type the amount</button><button id="saveCard" class="btn save card" data-act="saveItem" data-m="card" hidden>Iraqi card</button></div>
     </div>
     <div class="kb"><div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'].map(k => `<button class="key${k === 'back' ? ' del' : ''}" data-act="key" data-k="${k}"${k === '.' ? ' aria-label="Decimal point"' : k === 'back' ? ' aria-label="Delete last digit"' : ''}>${k === 'back' ? ic('backspace', 26, 1.8) : k}</button>`).join('')}</div></div>
   </div>`;
@@ -101,7 +101,16 @@ function updateAdd() {
   const cents = amtCents(a.amt), btn = $('#saveBtn');
   const needRate = a.cur !== p.currency && !a.rate;
   btn.disabled = !(cents > 0 && a.cat) || needRate;
-  btn.textContent = !(cents > 0) ? 'Type the amount' : !a.cat ? 'Pick a category' : needRate ? 'Enter the rate first' : `Save ${amtDisplay(a.amt)} ${a.cur}`;
+  const card = $('#saveCard'), item = a.editId ? p.items.find(i => i.id === a.editId) : null, was = item && item.fx ? item.fx.m : '';
+  if (btn.disabled) { btn.textContent = !(cents > 0) ? 'Type the amount' : !a.cat ? 'Pick a category' : 'Enter the rate first'; btn.removeAttribute('aria-label'); if (card) card.hidden = true; }
+  else {
+    btn.innerHTML = `${ic('coins', 18, 2.2)}<span>Paid cash</span>`;
+    btn.setAttribute('aria-label', `Save ${amtDisplay(a.amt)} ${a.cur}, paid cash`);
+    btn.classList.toggle('was', was === 'cash');
+    if (card) { card.hidden = false; card.innerHTML = `${ic('card', 18, 2.2)}<span>Iraqi card</span>`; card.setAttribute('aria-label', `Save ${amtDisplay(a.amt)} ${a.cur}, paid with the Iraqi card`); card.classList.toggle('was', was === 'card'); }
+  }
+  const fxl = $('#addFx');
+  if (fxl) fxl.innerHTML = addFxText(a, p);
 }
 function keyPress(k) {
   const a = addState;
@@ -117,7 +126,7 @@ function keyPress(k) {
   a.amt = s;
   updateAdd();
 }
-function saveItem() {
+function saveItem(method) {
   const a = addState;
   if (!a) return;
   const p = byId(a.pid);
@@ -141,12 +150,16 @@ function saveItem() {
   }
   if (foreign) Object.assign(it, { oc: a.cur, oa: cents, rate: a.rate });
   else { delete it.oc; delete it.oa; delete it.rate; }
+  // its value in USD and IQD, kept from today (only for expenses added from version 2.3 on)
+  const m = method === 'card' ? 'card' : 'cash';
+  if (!a.editId) { const f = fxFor(cents, a.cur, m, null); if (f) it.fx = f; }
+  else if (it.fx) { const f = fxFor(cents, a.cur, m, it.fx); if (f) it.fx = f; }
   if (foreign) {
     const rc = S.settings.recentCur.filter(c => c !== a.cur);
     rc.unshift(a.cur);
     S.settings.recentCur = rc.slice(0, 6);
   }
-  const msg = `${a.editId ? 'Updated' : 'Saved'} · ${catName(a.cat)} ${amtDisplay(a.amt)} ${a.cur}`;
+  const msg = `${a.editId ? 'Updated' : 'Saved'} · ${catName(a.cat)} ${amtDisplay(a.amt)} ${a.cur}${m === 'card' ? ' · Iraqi card' : ''}`;
   persist();
   closeAll();
   render();

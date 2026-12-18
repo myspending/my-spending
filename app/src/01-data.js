@@ -24,11 +24,12 @@ const defSettings = () => ({
   cardColor: 'sapphire', appearance: 'auto', look: 'classic', hideCats: false, intro: 'writing', introSec: 1.5,
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
+  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqd: null,
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
-const blankSync = () => ({ del: { i: {}, p: {}, c: {} }, orderU: 0, setU: 0 });
-const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], settings: defSettings(), sync: blankSync() });
+const blankSync = () => ({ del: { i: {}, p: {}, c: {}, b: {}, e: {} }, orderU: 0, setU: 0 });
+const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], ledger: { books: [], entries: [] }, settings: defSettings(), sync: blankSync() });
 const okCode = c => typeof c === 'string' && /^[A-Z]{3}$/.test(c);
 
 function normCats(list) {
@@ -53,7 +54,13 @@ function normSettings(st) {
   d.snoozeUntil = num(st.snoozeUntil);
   d.changedAt = num(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
-  if (st.look === 'lime') d.look = 'lime';
+  if (LOOKS.some(l => l[0] === st.look)) d.look = st.look;
+  if (Array.isArray(st.hiddenLooks)) d.hiddenLooks = st.hiddenLooks.filter(k => k !== 'classic' && LOOKS.some(l => l[0] === k));
+  if (st.ledgerOpen === 'swipe') d.ledgerOpen = 'swipe';
+  if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
+  if (st.ledgerColor === 'black' || CARD_COLORS.some(c => c[0] === st.ledgerColor)) d.ledgerColor = st.ledgerColor;
+  if (num(st.cardRate) >= 100 && num(st.cardRate) <= 100000) d.cardRate = +st.cardRate;
+  if (st.iqd && num(st.iqd.mid) > 0) d.iqd = { mid: +st.iqd.mid, buy: num(st.iqd.buy), sell: num(st.iqd.sell), pub: num(st.iqd.pub), off: num(st.iqd.off), at: num(st.iqd.at), src: String(st.iqd.src || '').slice(0, 40) };
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
   if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'off'].includes(st.intro)) d.intro = st.intro;
   if (num(st.introSec) >= 1 && num(st.introSec) <= 5) d.introSec = Math.round(num(st.introSec) * 2) / 2;
@@ -89,6 +96,7 @@ function normalize(raw) {
   out.createdAt = num(s.createdAt) || Date.now();
   out.categories = normCats(s.categories);
   out.settings = normSettings(s.settings);
+  out.ledger = normLedger(s.ledger);
   const catIds = new Set(out.categories.map(c => c.id));
   const pIds = new Set(), iIds = new Set();
   for (const p of s.periods) {
@@ -116,6 +124,9 @@ function normalize(raw) {
       const ni = { id, amt, cat: catIds.has(it.cat) ? it.cat : 'other', note: String(it.note || '').slice(0, 120), ts, c: num(it.c) || ts };
       if (okCode(it.oc) && it.oc !== np.currency && Math.round(+it.oa) > 0 && num(it.rate) > 0) { ni.oc = it.oc; ni.oa = Math.round(+it.oa); ni.rate = +it.rate; }
       if (it.imp) ni.imp = String(it.imp);
+      const f = it.fx;
+      if (f && (f.m === 'cash' || f.m === 'card') && okCode(f.c) && num(f.usd) > 0 && num(f.iqd) > 0 && num(f.ru) > 0)
+        ni.fx = { m: f.m, c: f.c, ru: +f.ru, mq: num(f.mq), cq: num(f.cq), usd: +f.usd, iqd: +f.iqd };
       ni.u = num(it.u) || ni.c;
       np.items.push(ni);
     }
@@ -123,7 +134,7 @@ function normalize(raw) {
   }
   out.sync = blankSync();
   const sy = s.sync && typeof s.sync === 'object' ? s.sync : {};
-  for (const t of ['i', 'p', 'c']) {
+  for (const t of ['i', 'p', 'c', 'b', 'e']) {
     const src = sy.del && sy.del[t] && typeof sy.del[t] === 'object' ? sy.del[t] : {};
     for (const id of Object.keys(src)) if (num(src[id]) > 0) out.sync.del[t][id] = num(src[id]);
   }
@@ -139,6 +150,33 @@ function normalize(raw) {
   const c = out.periods.find(p => p.end == null);
   if (c && !(s.settings && okCode(s.settings.mainCurrency))) out.settings.mainCurrency = c.currency;
   if (c && !out.settings.favorites.includes(c.currency)) out.settings.favorites.unshift(c.currency);
+  return out;
+}
+// the Ledger: books (one per person) and what was given each way
+function normLedger(src) {
+  const out = { books: [], entries: [] }, bIds = new Set(), eIds = new Set();
+  const g = src && typeof src === 'object' ? src : {};
+  for (const b of Array.isArray(g.books) ? g.books : []) {
+    if (!b || typeof b.id !== 'string' || !b.id || bIds.has(b.id)) continue;
+    const name = String(b.name || '').trim().slice(0, 40);
+    if (!name) continue;
+    bIds.add(b.id);
+    const nb = { id: b.id, name, col: clamp(Math.round(num(b.col)), 0, PAL.length - 1), c: num(b.c) || Date.now() };
+    if (num(b.u)) nb.u = num(b.u);
+    out.books.push(nb);
+  }
+  for (const e of Array.isArray(g.entries) ? g.entries : []) {
+    if (!e || typeof e.id !== 'string' || !e.id || eIds.has(e.id) || !bIds.has(e.b)) continue;
+    const amt = Math.round(+e.amt);
+    if (!(amt > 0) || !okCode(e.cur) || !Number.isFinite(+e.ts)) continue;
+    eIds.add(e.id);
+    const ne = { id: e.id, b: e.b, dir: e.dir === 'in' ? 'in' : 'out', amt, cur: e.cur, note: String(e.note || '').slice(0, 120), ts: +e.ts, c: num(e.c) || +e.ts };
+    const paid = Math.round(num(e.paid));
+    if (paid > 0) ne.paid = Math.min(paid, amt);
+    if (ne.paid >= amt) ne.pd = num(e.pd) || +e.ts;
+    if (num(e.u)) ne.u = num(e.u);
+    out.entries.push(ne);
+  }
   return out;
 }
 function load() {
@@ -162,8 +200,8 @@ function write() {
 }
 // call after every change the user makes: saves, and schedules the GitHub copy
 /* ---------------- change tracking (for sync between devices) ---------------- */
-const SHARED_SETTINGS = ['cardColor', 'mainCurrency', 'favorites', 'manualRates'];
-const sigItem = (it, pid) => JSON.stringify([pid, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.rate || 0]);
+const SHARED_SETTINGS = ['cardColor', 'mainCurrency', 'favorites', 'manualRates', 'cardRate'];
+const sigItem = (it, pid) => JSON.stringify([pid, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.rate || 0, it.fx ? [it.fx.m, it.fx.usd, it.fx.iqd] : 0]);
 const sigPeriod = p => JSON.stringify([p.name, p.start, p.end, p.currency, p.gaps || null]);
 const sigCat = c => JSON.stringify([c.name, c.icon, c.color, c.hidden]);
 const sigShared = st => JSON.stringify(SHARED_SETTINGS.map(k => st.settings[k]));
@@ -171,6 +209,9 @@ function signatures(st) {
   const m = new Map();
   for (const p of st.periods) { m.set('p:' + p.id, sigPeriod(p)); for (const it of p.items) m.set('i:' + it.id, sigItem(it, p.id)); }
   for (const c of st.categories) m.set('c:' + c.id, sigCat(c));
+  const lg = st.ledger || { books: [], entries: [] };
+  for (const b of lg.books) m.set('b:' + b.id, JSON.stringify([b.name, b.col]));
+  for (const e of lg.entries) m.set('e:' + e.id, JSON.stringify([e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]));
   m.set('order', st.categories.map(c => c.id).join(','));
   m.set('set', sigShared(st));
   return m;
@@ -184,15 +225,18 @@ function stampChanges() {
       for (const it of p.items) if (shadow.get('i:' + it.id) !== next.get('i:' + it.id)) it.u = now;
     }
     for (const c of S.categories) if (shadow.get('c:' + c.id) !== next.get('c:' + c.id)) c.u = now;
+    const lg = S.ledger || { books: [], entries: [] };
+    for (const b of lg.books) if (shadow.get('b:' + b.id) !== next.get('b:' + b.id)) b.u = now;
+    for (const e of lg.entries) if (shadow.get('e:' + e.id) !== next.get('e:' + e.id)) e.u = now;
     if (shadow.get('order') !== next.get('order')) sy.orderU = now;
     if (shadow.get('set') !== next.get('set')) sy.setU = now;
     for (const k of shadow.keys()) {
       const t = k[0];
-      if ((t === 'i' || t === 'p' || t === 'c') && k[1] === ':' && !next.has(k)) sy.del[t][k.slice(2)] = now;
+      if ('ipcbe'.includes(t) && k[1] === ':' && !next.has(k)) (sy.del[t] || (sy.del[t] = {}))[k.slice(2)] = now;
     }
   }
   // something that is back (e.g. after Undo) is no longer deleted
-  for (const k of next.keys()) { const t = k[0]; if ((t === 'i' || t === 'p' || t === 'c') && k[1] === ':') delete sy.del[t][k.slice(2)]; }
+  for (const k of next.keys()) { const t = k[0]; if ('ipcbe'.includes(t) && k[1] === ':' && sy.del[t]) delete sy.del[t][k.slice(2)]; }
   shadow = next;
 }
 function persist() { S.settings.changedAt = Date.now(); stampChanges(); const ok = write(); ghSchedule(); return ok; }

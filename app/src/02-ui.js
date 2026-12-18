@@ -1,5 +1,5 @@
 /* ---------------- UI state, navigation ---------------- */
-const ui = { tab: 'home', stack: [], insights: uiPrefs.insights || 'year', iy: null, im: null, icur: null };
+const ui = { tab: 'home', stack: [], ledger: false, insights: uiPrefs.insights || 'year', iy: null, im: null, icur: null };
 let ob = { currency: 'EGP', start: null };
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -39,20 +39,21 @@ function setTab(t) { ui.tab = t; ui.stack = []; render(); scrollTopNow(0); windo
 /* ---------------- theme ---------------- */
 let mq = null;
 try { mq = window.matchMedia('(prefers-color-scheme: dark)'); } catch (e) { mq = null; }
-const isDark = () => S && (S.settings.appearance === 'dark' || (S.settings.appearance === 'auto' && mq && mq.matches));
+const isDark = () => S && (S.settings.look === 'midnight' || S.settings.appearance === 'dark' || (S.settings.appearance === 'auto' && mq && mq.matches));
 // the opening animation is on screen (the status bar takes the card's color meanwhile)
 let splashOn = document.documentElement.classList.contains('app-open');
 function applyTheme() {
   const root = document.documentElement;
   const st = S ? S.settings : defSettings();
-  root.dataset.theme = st.appearance;
+  root.dataset.theme = st.look === 'midnight' ? 'dark' : st.appearance;
   root.dataset.card = st.cardColor;
-  root.dataset.look = st.look === 'lime' ? 'lime' : 'classic';
+  const lk = LOOKS.find(l => l[0] === st.look) || LOOKS[0];
+  root.dataset.look = lk[0];
   const dark = isDark();
   const meta = $('meta[name="theme-color"]');
   const sp = root.getAttribute('data-splash') || '';
   if (meta) meta.setAttribute('content', splashOn ? (sp === 'lime' ? '#D4FB58' : (CARD_HEX[st.cardColor] || CARD_HEX.sapphire)[/^wallet/.test(sp) ? 2 : 1])
-    : dark ? '#000000' : st.look === 'lime' ? '#F1F5E8' : '#F2F2F7');
+    : dark ? '#000000' : lk[4]);
   const cs = $('meta[name="color-scheme"]');
   if (cs) cs.setAttribute('content', st.appearance === 'auto' ? 'light dark' : st.appearance);
 }
@@ -95,6 +96,7 @@ function render() {
   document.body.classList.toggle('wide', wide);
   document.body.classList.toggle('split-on', inSplit);
   $('#view').innerHTML = html;
+  ledgerAfter();
   if (inSplit) markSelected();
   $$('#tabbar .tab').forEach(b => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 }

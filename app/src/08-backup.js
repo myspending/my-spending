@@ -204,8 +204,8 @@ const SYNC_PERIOD_KEYS = ['name', 'start', 'end', 'currency', 'gaps', 'imp', 'u'
 function mergeStates(L, R) {
   const now = Date.now();
   const M = JSON.parse(JSON.stringify(L));            // this device's own settings stay as they are
-  const del = { i: {}, p: {}, c: {} };
-  for (const t of ['i', 'p', 'c']) for (const st of [L, R]) {
+  const del = { i: {}, p: {}, c: {}, b: {}, e: {} };
+  for (const t of ['i', 'p', 'c', 'b', 'e']) for (const st of [L, R]) {
     const src = (st.sync && st.sync.del && st.sync.del[t]) || {};
     for (const id of Object.keys(src)) del[t][id] = Math.max(del[t][id] || 0, src[id]);
   }
@@ -255,6 +255,16 @@ function mergeStates(L, R) {
     }
   }
   M.periods = periods;
+  // the Ledger: newest version of each book and entry; an entry goes with its book
+  const lb = new Map(), le = new Map();
+  for (const st of [L, R]) {
+    const g = st.ledger || { books: [], entries: [] };
+    for (const b of g.books || []) { const c = lb.get(b.id); if (!c || newer(c, b)) lb.set(b.id, b); }
+    for (const e of g.entries || []) { const c = le.get(e.id); if (!c || newer(c, e)) le.set(e.id, e); }
+  }
+  const books = Array.from(lb.values()).filter(b => !gone('b', b.id, b.u)).sort((a, b) => (a.c || 0) - (b.c || 0));
+  const bset = new Set(books.map(b => b.id));
+  M.ledger = { books: books.map(b => JSON.parse(JSON.stringify(b))), entries: Array.from(le.values()).filter(e => bset.has(e.b) && !gone('e', e.id, e.u)).map(e => JSON.parse(JSON.stringify(e))) };
   // settings shared by all devices (card color, main currency, favorites, your exchange rates)
   const ls = (L.sync && L.sync.setU) || 0, rs = (R.sync && R.sync.setU) || 0;
   if (rs > ls) for (const k of SHARED_SETTINGS) M.settings[k] = JSON.parse(JSON.stringify(R.settings[k]));
@@ -262,13 +272,17 @@ function mergeStates(L, R) {
   return normalize(M);
 }
 // the parts that are synced, written the same way whatever order they came in
+function ledgerSig(st) {
+  const g = st.ledger || { books: [], entries: [] }, by = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  return [g.books.map(b => [b.id, b.u || 0, b.name, b.col]).sort(by), g.entries.map(e => [e.id, e.u || 0, e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]).sort(by)];
+}
 function syncSig(st) {
   const items = [];
-  const per = st.periods.map(p => { for (const it of p.items) items.push([it.id, p.id, it.u || 0, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0]); return [p.id, p.u || 0, p.name, p.start, p.end, p.currency, p.gaps || null]; }).sort();
+  const per = st.periods.map(p => { for (const it of p.items) items.push([it.id, p.id, it.u || 0, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.fx ? [it.fx.m, it.fx.usd, it.fx.iqd] : 0]); return [p.id, p.u || 0, p.name, p.start, p.end, p.currency, p.gaps || null]; }).sort();
   items.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const del = {};
-  for (const t of ['i', 'p', 'c']) del[t] = Object.keys((st.sync && st.sync.del[t]) || {}).sort().map(k => [k, st.sync.del[t][k]]);
-  return JSON.stringify([per, items, st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
+  for (const t of ['i', 'p', 'c', 'b', 'e']) del[t] = Object.keys((st.sync && st.sync.del[t]) || {}).sort().map(k => [k, st.sync.del[t][k]]);
+  return JSON.stringify([ledgerSig(st), per, items, st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
 }
 // put merged data in place (not a local edit: nothing gets new change times)
 function applyMerged(M) {

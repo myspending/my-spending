@@ -1,8 +1,8 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.2.3';
+const VERSION = '2.3.0';
 // shown in the app by Check for updates: the day this version was made (filled in by the build) and what is new
 const RELEASED = '';
-const NOTES = 'New app icon: bold lime my spending. To see it on your Home Screen, add the app again from Safari.|New Lime theme, made from the icon: Settings > Theme > Lime. It also turns on the Lime card and the Lime opening animation.|New card color: Lime.|New opening animation: Lime.';
+const NOTES = 'New: My Ledger. A book for each person: what you gave each other, in any currency, with totals in USD. Open it from the card behind your spending card, or by swiping it (Settings > Ledger).|New expenses keep their value in USD and IQD from the day you add them. Save with Paid cash (market rate) or Iraqi card (1,560 IQD per USD; change it in Settings > Ledger > Dinar rate).|Details shows the totals of the period in your currency, in USD and in IQD.|Home shows Today, Yesterday and Recent.|10 new themes in Settings > Theme. Remove the ones you do not want with Manage.';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',
@@ -19,7 +19,7 @@ const FILES = [
   'icon-maskable-512.png',
   'sign.woff2',
   'brand-my.woff2',
-  'brand-sp.woff2'
+  'brand-sp.woff2', 'nb-hand.woff2', 'nb-serif.woff2'
 ];
 
 self.addEventListener('install', event => {

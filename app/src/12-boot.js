@@ -121,6 +121,8 @@ const A = {
   },
   add() {
     const pg = topPage(), c = cur();
+    if (pg && pg.page === 'book') { openDebt({ book: pg.id }); return; }
+    if (!pg && ui.tab === 'home' && ui.ledger) { openDebt({}); return; }
     openAdd(null, c, { cat: pg && pg.page === 'category' && pg.pid === c.id ? pg.cat : null });
   },
   toastAction() { const fn = toastFn; hideToast(); if (fn) fn(); },
@@ -184,7 +186,7 @@ const A = {
     }
     closeSheet(); updateAdd();
   },
-  saveItem() { saveItem(); },
+  saveItem(el) { saveItem(el && el.dataset.m); },
   delItem() {
     const a = addState;
     if (!a || !a.editId) return;
@@ -382,12 +384,14 @@ const A = {
   appear(el) { S.settings.appearance = el.dataset.v; persist(); refresh(); },
   // Lime theme: the app icon's colors; it also turns on the Lime card and the Lime opening animation
   look(el) {
-    const lime = el.dataset.v === 'lime';
-    if ((S.settings.look === 'lime') === lime) return;
-    S.settings.look = lime ? 'lime' : 'classic';
-    if (lime) { S.settings.cardColor = 'lime'; S.settings.intro = 'lime'; }
+    const k = el.dataset.v, lk = LOOKS.find(l => l[0] === k);
+    if (!lk || S.settings.look === k) return;
+    S.settings.look = k;
+    if (lk[3]) S.settings.cardColor = lk[3];
+    if (k === 'lime') S.settings.intro = 'lime';
     persist(); refresh();
-    toast(lime ? 'Lime theme on, with the Lime card and opening animation.' : 'Classic theme on.');
+    const card = (CARD_COLORS.find(c => c[0] === lk[3]) || ['', ''])[1];
+    toast(k === 'lime' ? 'Lime theme on, with the Lime card and opening animation.' : k === 'classic' ? 'Classic theme on.' : k === 'midnight' ? 'Midnight theme on: always dark, with the Emerald card.' : `${lk[1]} theme on, with the ${card} card.`);
   },
   categories() { go('categories'); },
   mainCur() { openCurrency(mainCur(), setMainCurrency, { title: 'Main currency' }); },
@@ -490,6 +494,8 @@ const A = {
   browserOk() { uiPrefs.browserOk = true; saveUiPrefs(); render(); }
 };
 
+Object.assign(A, LEDGER_A);
+
 /* ---------------- events ---------------- */
 // an app, not a web page: no pinch-zoom (iOS gesture events, two-finger moves) and no double-tap zoom (CSS)
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
@@ -579,6 +585,7 @@ document.addEventListener('visibilitychange', () => {
   if (sod(Date.now()) !== shownDay && !stack.length) { shownDay = sod(Date.now()); refresh(); }
   ghPull();
   if (S.periods.length && S.settings.rateAuto) refreshRates().catch(() => {});
+  if (S.periods.length) refreshIqd().catch(() => {});
   if (swReg) swReg.update().catch(() => {});
 });
 window.addEventListener('online', () => { if (S) ghPull(); });
@@ -1052,6 +1059,7 @@ function boot() {
   if (S.periods.length) {
     askPersistent();
     if (S.settings.rateAuto) refreshRates().catch(() => {});
+    refreshIqd().then(() => { if (ui.ledger || (topPage() && topPage().page === 'book')) refresh(); }).catch(() => {});
     if (ghConnected() && S.settings.gh.auto) setTimeout(ghPull, 800);
   }
   registerSW();
@@ -1061,7 +1069,7 @@ function boot() {
 // for automated tests only
 window.__ms = {
   get state() { return S; }, set state(v) { S = normalize(v); shadow = signatures(S); write(); render(); },
-  render, refresh, version: VERSION, A, go, openAdd, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
+  render, refresh, version: VERSION, A, go, openAdd, mergeStates, syncSig, refreshIqd, fxFor, normalize, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
   get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, latestInfo, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, mergeStates, persistNow() { persist(); refresh(); }
 };
 boot();
