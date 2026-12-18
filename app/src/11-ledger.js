@@ -114,13 +114,23 @@ function bookSums(b) {
   const lines = o => Object.keys(o).sort(curOrder).map(c => [o[c], c]);
   return { b, me: lines(me), them: lines(them), meU, themU, net: meU - themU, miss };
 }
+const openBooks = () => LDG().books.filter(b => !b.end);
 function sortedBooks() {
-  return LDG().books.map(bookSums).sort((x, y) => ((y.me.length + y.them.length ? 1 : 0) - (x.me.length + x.them.length ? 1 : 0)) || Math.abs(y.net) - Math.abs(x.net) || x.b.c - y.b.c);
+  return openBooks().map(bookSums).sort((x, y) => ((y.me.length + y.them.length ? 1 : 0) - (x.me.length + x.them.length ? 1 : 0)) || Math.abs(y.net) - Math.abs(x.net) || x.b.c - y.b.c);
 }
 function ledgerAll() {
   let getU = 0, giveU = 0;
-  for (const b of LDG().books) { const s = bookSums(b); getU += s.meU; giveU += s.themU; }
-  return { getU, giveU, n: LDG().books.length };
+  const bs = openBooks();
+  for (const b of bs) { const s = bookSums(b); getU += s.meU; giveU += s.themU; }
+  return { getU, giveU, n: bs.length };
+}
+// ended books: kept with all their entries, shown under Ended, left out of every total
+const endedBooks = () => LDG().books.filter(b => b.end).sort((a, z) => z.end - a.end).map(bookSums);
+// the same amount in your other currencies, e.g. "or 116,412 IQD · or 3,736 EGP"
+function altAmounts(usd) {
+  const a = Math.abs(usd), pref = ['IQD', 'EGP'], rank = k => (pref.indexOf(k) + 1) || 9;
+  const ks = S.settings.favorites.filter(k => k !== 'USD').sort((x, y) => rank(x) - rank(y)).slice(0, 2);
+  return ks.map(k => { const r = perUsd(k); return r ? `or ${nfmt(Math.round(a * r))} ${esc(k)}` : ''; }).filter(Boolean).join(' · ');
 }
 function netText(x) { return x.net >= 0.005 ? ['You will get back', 'g'] : x.net <= -0.005 ? ['You will give back', 'r'] : [x.me.length + x.them.length ? 'All even' : 'All settled', 'z']; }
 const nameOf = (list, k) => (list.find(l => l[0] === k) || list[0])[1];
@@ -145,8 +155,8 @@ function ledgerCardHTML(opts = {}) {
 }
 function peekHTML(which, p, st) {
   if (which === 'ledger') {
-    const { net, label } = ledgerNet();
-    return `<button class="pk ${ledgerCls()}" data-act="ledgerSwap" aria-label="Open my ledger"><span class="pk-in"><span class="pk-lo"><b>my</b>ledger</span><span class="pk-r"><small>${label.toLowerCase()}</small>${usdStr(net)} USD</span></span></button>`;
+    const { net, label, cls } = ledgerNet();
+    return `<button class="pk ${ledgerCls()}" data-act="ledgerSwap" aria-label="Open my ledger"><span class="pk-in"><span class="pk-lo"><b>my</b>ledger</span><span class="pk-r ${cls}"><small>${label.toLowerCase()}</small>${usdStr(net)} USD</span></span></button>`;
   }
   const c = S.settings.cardColor;
   return `<button class="pk k-${c}${lightCard(c) ? ' lt-card' : ''}" data-act="ledgerSwap" aria-label="Back to my spending"><span class="pk-in"><span class="pk-lo"><b>my</b>spending</span><span class="pk-r"><small>total spent</small>${money(st.total, p.currency)} ${esc(p.currency)}</span></span></button>`;
@@ -205,10 +215,19 @@ function rateLine() {
 function ledgerHome(p, st) {
   let h = largeHeader('Ledger', iconBtn('newBook', 'plus', 'New book'));
   let g = `<div class="h-card">${homeCards(p, st, true)}</div><div class="h-tiles">${rateLine()}</div>`;
-  const books = sortedBooks();
-  if (!books.length) g += `<div class="h-cats">${emptyState('book', 'No books yet', 'Tap <b>+</b> at the top and write a name. Each person gets a book: what you gave them, and what they gave you.')}</div>`;
-  else g += `<div class="h-cats">${secHead('Books', `<button class="pill" data-act="newBook">${ic('plus', 15, 2.4)}New book</button>`)}${booksHTML(books)}</div>`;
+  const books = sortedBooks(), ended = endedBooks(), newPill = `<button class="pill" data-act="newBook">${ic('plus', 15, 2.4)}New book</button>`;
+  let c = '';
+  if (books.length) c += secHead('Books', newPill) + booksHTML(books);
+  else if (ended.length) c += secHead('Books', newPill) + footNote('No open books. Tap <b>New book</b> to start one.');
+  else c += emptyState('book', 'No books yet', 'Tap <b>+</b> at the top and write a name. Each person gets a book: what you gave them, and what they gave you.');
+  if (ended.length) c += secHead('Ended', '<span class="hint">Not in your totals</span>') + `<div class="list ended">${ended.map(endedRow).join('')}</div>`;
+  g += `<div class="h-cats">${c}</div>`;
   return h + `<div class="hgrid ledger-home">${g}</div>`;
+}
+
+function endedRow(x) {
+  const b = x.b, [nt, cls] = netText(x);
+  return `<button class="row set ebk" data-act="openBook" data-id="${b.id}"><span class="ebk-dot" style="${bookGrad(b)}"></span><span class="row-b"><span class="row-t">Me &amp; ${esc(b.name)}</span><span class="row-s">Ended ${fDay(b.end)} · ${cls === 'z' ? nt.toLowerCase() : `${nt.toLowerCase()} ${usdStr(x.net)} USD`}</span></span>${chev()}</button>`;
 }
 
 /* ---- the four looks for the list of books ---- */
@@ -258,7 +277,8 @@ function sideLines(lines) {
 function personCard(x) {
   const b = x.b, nm = esc(b.name), [nt, cls] = netText(x), look = S.settings.personCard;
   const amt = (v, k) => (v ? money(v, k) : '–');
-  const netRow = `<div class="pc-net ${cls}"><span>${nt}</span>${cls !== 'z' ? `<b>${usdStr(x.net)} USD</b>` : ''}</div>`;
+  const alt = cls !== 'z' ? altAmounts(x.net) : '';
+  const netRow = `<div class="pc-net ${cls}"><div class="pc-n1"><span>${nt}</span>${cls !== 'z' ? `<b>${usdStr(x.net)} USD</b>` : ''}</div>${alt ? `<div class="pc-n2">${alt}</div>` : ''}</div>`;
   if (look === 'table') {
     const them = new Map(x.them.map(([v, k]) => [k, v])), me = new Map(x.me.map(([v, k]) => [k, v]));
     const fav = S.settings.favorites.slice(0, 3), keys = fav.concat(Array.from(new Set(x.them.concat(x.me).map(l => l[1]))).filter(k => !fav.includes(k)));
@@ -269,7 +289,7 @@ function personCard(x) {
   const side = lines => sideLines(lines).map(([v, k]) => `${amt(v, k)} <i>${esc(k)}</i>`).join('<br>');
   if (look === 'big') {
     const o = x.themU, m = x.meU, w = o + m > 0 ? 100 * o / (o + m) : 50;
-    return `<div class="pc pc-big"><div class="pcb-k ${cls}">${nt}</div><div class="pcb-v ${cls}">${cls === 'z' ? '0' : usdStr(x.net)}<small>USD</small></div>
+    return `<div class="pc pc-big"><div class="pcb-k ${cls}">${nt}</div><div class="pcb-v ${cls}">${cls === 'z' ? '0' : usdStr(x.net)}<small>USD</small></div>${alt ? `<div class="pcb-alt ${cls}">${alt}</div>` : ''}
       <div class="pcb-bar">${o > 0 ? `<i class="r" style="width:${Math.max(3, w).toFixed(1)}%"></i>` : ''}${m > 0 ? `<i class="g" style="width:${Math.max(3, 100 - w).toFixed(1)}%"></i>` : ''}</div>
       <div class="pcb-ends"><div><span class="r">${nm} gave you</span><b>${usdStr(o)} USD</b><span class="pcb-l">${side(x.them)}</span></div>
       <div class="rt"><span class="g">You gave ${nm}</span><b>${usdStr(m)} USD</b><span class="pcb-l">${side(x.me)}</span></div></div></div>`;
@@ -284,14 +304,17 @@ PAGES.book = pg => {
   if (!b) return null;
   const x = bookSums(b), nm = esc(b.name);
   let h = navBar('', `<button class="nb-i" data-act="editBook" data-id="${b.id}" aria-label="Rename or delete this book">${ic('pencil', 20, 2)}</button>`);
-  h += bigTitle(`Me &amp; ${nm}`) + personCard(x);
-  h += `<div class="lg-add"><button class="o" data-act="addDebt" data-id="${b.id}" data-dir="in">${ic('plus', 17, 2.8)}${nm} gave me</button><button class="g" data-act="addDebt" data-id="${b.id}" data-dir="out">${ic('plus', 17, 2.8)}I gave ${nm}</button></div>`;
+  h += bigTitle(`Me &amp; ${nm}`);
+  if (b.end) h += `<div class="ended-bn"><span>Ended ${fDay(b.end)}. It isn’t counted in your totals.</span><button class="pill" data-act="reopenBook" data-id="${b.id}">Reopen</button></div>`;
+  h += personCard(x);
+  if (!b.end) h += `<div class="lg-add"><button class="o" data-act="addDebt" data-id="${b.id}" data-dir="in">${ic('plus', 17, 2.8)}${nm} gave me</button><button class="g" data-act="addDebt" data-id="${b.id}" data-dir="out">${ic('plus', 17, 2.8)}I gave ${nm}</button></div>`;
   const es = LDG().entries.filter(e => e.b === b.id).sort((a, z) => z.ts - a.ts || z.c - a.c);
   const open = es.filter(e => left(e) > 0), done = es.filter(e => !(left(e) > 0)).sort((a, z) => (z.pd || 0) - (a.pd || 0));
   if (!es.length) h += footNote(`Nothing written yet. Tap “I gave ${nm}” when you give ${nm} money or pay for them, and “${nm} gave me” when it’s the other way round.`);
   if (open.length) h += secHead('Not settled', '<span class="hint">Tap ○ when it comes back</span>') + `<div class="list">${open.map(e => debtRow(e, b)).join('')}</div>`;
   if (done.length) h += secHead('Settled') + `<div class="list">${done.map(e => debtRow(e, b)).join('')}</div>`;
   if (x.miss) h += footNote('Some currencies have no rate yet, so they are left out of the USD totals.');
+  if (!b.end) h += `<button class="btn sec end-bk" data-act="endBook" data-id="${b.id}">${ic('check', 17, 2.6)}End this book</button>` + footNote('Ending moves the book to Ended, under your books, and leaves it out of your totals. Nothing is deleted, and you can reopen it.');
   return h + rateNote();
 };
 function rateNote() {
@@ -316,7 +339,7 @@ let bookFromDebt = false;
 function bookSheetHTML(b) {
   return `${grab}<div class="snav"><button class="snav-l" data-act="close">Cancel</button><h2 class="snav-t">${b ? 'Edit book' : 'New book'}</h2><span class="snav-r"><button class="snav-a" data-act="saveBook"${b ? ` data-id="${b.id}"` : ''}>${b ? 'Save' : 'Add'}</button></span></div>
     <div class="dbt-body"><p class="gl">Who is it with?</p><input id="bookName" class="field" type="text" maxlength="40" placeholder="A name, e.g. Ahmed" autocomplete="off" enterkeyhint="done" dir="auto" value="${b ? esc(b.name) : ''}">
-    <p class="fn">The book is called “Me &amp; name”.</p>${b ? `<button class="btn red mt2" data-act="delBook" data-id="${b.id}">${ic('trash', 18, 2)}Delete this book</button>` : ''}</div>`;
+    <p class="fn">The book is called “Me &amp; name”.</p>${b ? `<button class="btn sec mt2" data-act="${b.end ? 'reopenBook' : 'endBook'}" data-id="${b.id}">${b.end ? 'Reopen this book' : 'End this book'}</button>` : ''}${b ? `<button class="btn red mt2" data-act="delBook" data-id="${b.id}">${ic('trash', 18, 2)}Delete this book</button>` : ''}</div>`;
 }
 function openBookSheet(b, fromDebt = false) {
   bookFromDebt = fromDebt;
@@ -355,9 +378,31 @@ function deleteBook(id) {
     withUndo(`Deleted · Me & ${b.name}`, before);
   } });
 }
+function endBook(id) {
+  const b = bookById(id);
+  if (!b || b.end) return;
+  const x = bookSums(b), [nt, cls] = netText(x);
+  const now = cls === 'z' ? 'Everything in it is settled.' : `Not settled yet: ${nt.toLowerCase()} ${usdStr(x.net)} USD.`;
+  confirmSheet({ title: `End “Me &amp; ${esc(b.name)}”?`, text: `${now} It moves to Ended and is left out of your totals. Nothing is deleted, and you can reopen it anytime.`, ok: 'End book', onOk: () => {
+    const before = snapshot();
+    b.end = Date.now();
+    persist(); closeAll();
+    if (topPage() && topPage().page === 'book') ui.stack.pop();
+    render();
+    withUndo(`Ended · Me & ${b.name}`, before);
+  } });
+}
+function reopenBook(id) {
+  const b = bookById(id);
+  if (!b || !b.end) return;
+  const before = snapshot();
+  delete b.end;
+  persist(); closeAll(); refresh();
+  withUndo(`Reopened · Me & ${b.name}`, before);
+}
 let debtState = null;
 function openDebt(o = {}) {
-  const e = o.entry, books = LDG().books;
+  const e = o.entry, books = openBooks();
   if (!books.length && !e) { openBookSheet(null); return; }
   debtState = { id: e ? e.id : null, book: e ? e.b : (o.book || (books.length === 1 ? books[0].id : null)), dir: e ? e.dir : (o.dir === 'in' ? 'in' : 'out'),
     cur: e ? e.cur : (uiPrefs.ledgerCur || S.settings.favorites[0] || S.settings.mainCurrency), pick: !o.book && !e };
@@ -386,7 +431,7 @@ function drawDebt() {
   const t = $('#dbtTitle');
   if (t) { t.textContent = d.dir === 'out' ? `I gave ${b ? b.name : '…'}` : `${b ? b.name : '…'} gave me`; t.className = 'snav-t ' + (d.dir === 'out' ? 'g' : 'o'); }
   const ppl = $('#dbtPpl');
-  if (ppl) ppl.innerHTML = LDG().books.map(x => `<button class="chp${x.id === d.book ? ' on' : ''}" data-act="dbtBook" data-id="${x.id}">${esc(x.name)}</button>`).join('') + `<button class="chp" data-act="newBook" data-from="debt">${ic('plus', 14, 2.6)}New</button>`;
+  if (ppl) ppl.innerHTML = openBooks().map(x => `<button class="chp${x.id === d.book ? ' on' : ''}" data-act="dbtBook" data-id="${x.id}">${esc(x.name)}</button>`).join('') + `<button class="chp" data-act="newBook" data-from="debt">${ic('plus', 14, 2.6)}New</button>`;
   const dir = $('#dbtDir');
   if (dir) dir.innerHTML = `<button data-act="dbtDir" data-v="in" class="o" aria-pressed="${d.dir === 'in'}">${nm} gave me</button><button data-act="dbtDir" data-v="out" class="g" aria-pressed="${d.dir === 'out'}">I gave ${nm}</button>`;
   const favs = Array.from(new Set([d.cur].concat(S.settings.favorites))).slice(0, 5);
@@ -481,7 +526,8 @@ function settlePart(id) {
 }
 function openLedgerSummary() {
   const me = {}, them = {};
-  for (const e of LDG().entries) { const l = left(e); if (!(l > 0)) continue; const o = e.dir === 'out' ? me : them; o[e.cur] = (o[e.cur] || 0) + l; }
+  const act = new Set(openBooks().map(b => b.id));
+  for (const e of LDG().entries) { const l = left(e); if (!(l > 0) || !act.has(e.b)) continue; const o = e.dir === 'out' ? me : them; o[e.cur] = (o[e.cur] || 0) + l; }
   const t = ledgerAll();
   const rows = (o, cls) => Object.keys(o).sort(curOrder).map(c => { const u = c === 'USD' ? null : toUsd(o[c], c); return `<div class="row"><span class="cb">${esc(c)}</span><span class="row-b"><span class="row-t ${cls}">${money(o[c], c)} ${esc(c)}</span></span><span class="row-v">${u != null ? `≈ ${usdStr(u)} USD` : ''}</span></div>`; }).join('')
     || '<div class="row"><span class="row-b"><span class="row-t mut">Nothing</span></span></div>';
@@ -531,6 +577,8 @@ const LEDGER_A = {
   editBook(el) { const b = bookById(el.dataset.id); if (b) openBookSheet(b); },
   saveBook(el) { saveBook(el.dataset.id || null); },
   delBook(el) { deleteBook(el.dataset.id); },
+  endBook(el) { endBook(el.dataset.id); },
+  reopenBook(el) { reopenBook(el.dataset.id); },
   openBook(el) { go('book', { id: el.dataset.id }); },
   addDebt(el) { openDebt({ book: el.dataset.id, dir: el.dataset.dir }); },
   editDebt(el) { const e = entryById(el.dataset.id); if (e) openDebt({ entry: e }); },

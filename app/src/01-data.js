@@ -165,6 +165,7 @@ function normLedger(src) {
     bIds.add(b.id);
     const nb = { id: b.id, name, col: clamp(Math.round(num(b.col)), 0, PAL.length - 1), c: num(b.c) || Date.now() };
     if (num(b.u)) nb.u = num(b.u);
+    if (num(b.end) > 0) nb.end = num(b.end);
     out.books.push(nb);
   }
   for (const e of Array.isArray(g.entries) ? g.entries : []) {
@@ -212,7 +213,7 @@ function signatures(st) {
   for (const p of st.periods) { m.set('p:' + p.id, sigPeriod(p)); for (const it of p.items) m.set('i:' + it.id, sigItem(it, p.id)); }
   for (const c of st.categories) m.set('c:' + c.id, sigCat(c));
   const lg = st.ledger || { books: [], entries: [] };
-  for (const b of lg.books) m.set('b:' + b.id, JSON.stringify([b.name, b.col]));
+  for (const b of lg.books) m.set('b:' + b.id, JSON.stringify([b.name, b.col, b.end || 0]));
   for (const e of lg.entries) m.set('e:' + e.id, JSON.stringify([e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]));
   m.set('order', st.categories.map(c => c.id).join(','));
   m.set('set', sigShared(st));

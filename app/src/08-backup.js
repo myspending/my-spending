@@ -274,7 +274,7 @@ function mergeStates(L, R) {
 // the parts that are synced, written the same way whatever order they came in
 function ledgerSig(st) {
   const g = st.ledger || { books: [], entries: [] }, by = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-  return [g.books.map(b => [b.id, b.u || 0, b.name, b.col]).sort(by), g.entries.map(e => [e.id, e.u || 0, e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]).sort(by)];
+  return [g.books.map(b => [b.id, b.u || 0, b.name, b.col, b.end || 0]).sort(by), g.entries.map(e => [e.id, e.u || 0, e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]).sort(by)];
 }
 function syncSig(st) {
   const items = [];

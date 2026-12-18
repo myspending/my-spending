@@ -4,9 +4,9 @@
 (() => {
 'use strict';
 
-const VERSION = '2.4.0';
+const VERSION = '2.4.1';
 const RELEASED = '';   // the day this version was made (filled in by the build)
-const NOTES = 'My Ledger card shows one number: green when you will get back, red when you will give back.|Each person page has a new card. Pick its style in Settings > My Ledger > Person card: Card, Table or Big total.|Settings: Theme opens its own page, and the sections are now My Spending and My Ledger. The Lime theme keeps the Classic background.|Two new card colors, Burgundy and Champagne, and two new opening animations, Shine and Bounce.|Switch animations between your cards (Settings > My Ledger), a loading circle when checking the dinar rate, and no card edge in Swipe mode.';   // what is new in this version, one line per |
+const NOTES = 'Ledger card colors: the amount is black on Lime (white on dark cards) when you will get back, and red when you will give back.|Each person page shows the amount in US dollars, Iraqi dinars and Egyptian pounds.|End a book from its page: it moves to Ended under your books and is no longer counted in your totals. Nothing is deleted, and you can reopen it.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
