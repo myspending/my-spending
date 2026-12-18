@@ -4,9 +4,9 @@
 (() => {
 'use strict';
 
-const VERSION = '2.2.3';
-const RELEASED = '2026-12-14';   // the day this version was made (filled in by the build)
-const NOTES = 'New app icon: bold lime my spending. To see it on your Home Screen, add the app again from Safari.|New Lime theme, made from the icon: Settings > Theme > Lime. It also turns on the Lime card and the Lime opening animation.|New card color: Lime.|New opening animation: Lime.';   // what is new in this version, one line per |
+const VERSION = '2.3.0';
+const RELEASED = '2026-12-18';   // the day this version was made (filled in by the build)
+const NOTES = 'New: My Ledger. A book for each person: what you gave each other, in any currency, with totals in USD. Open it from the card behind your spending card, or by swiping it (Settings > Ledger).|New expenses keep their value in USD and IQD from the day you add them. Save with Paid cash (market rate) or Iraqi card (1,560 IQD per USD; change it in Settings > Ledger > Dinar rate).|Details shows the totals of the period in your currency, in USD and in IQD.|Home shows Today, Yesterday and Recent.|10 new themes in Settings > Theme. Remove the ones you do not want with Manage.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -143,6 +143,21 @@ const CARD_HEX = { sapphire: ['#5B7BEA', '#2C44B0', '#111B57'], emerald: ['#36B0
   pearl: ['#FFFFFF', '#E4F2F8', '#F0EDF9'], rose: ['#FBE2DC', '#DDA9A0', '#B27C74'], ruby: ['#E2506A', '#A31E36', '#4E0915'], orange: ['#FFB061', '#F26A00', '#8A3300'],
   amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'], lime: ['#E4FF6B', '#B6F23A', '#86D21F'] };
 const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold' || c === 'lime';
+// themes: [id, name, swatch, the card color it comes with, background in light mode]
+const LOOKS = [
+  ['classic', 'Classic', 'linear-gradient(160deg,#5B7BEA,#2C44B0)', '', '#F2F2F7'],
+  ['lime', 'Lime', 'linear-gradient(160deg,#E4FF6B,#B6F23A 50%,#86D21F)', 'lime', '#F1F5E8'],
+  ['ocean', 'Ocean', 'linear-gradient(160deg,#8FE9FF,#2EC4FF 50%,#0A6FB0)', 'sapphire', '#EAF3F8'],
+  ['sunset', 'Sunset', 'linear-gradient(160deg,#FFC58F,#FF8A4C 50%,#F2512B)', 'orange', '#FBF1EA'],
+  ['royal', 'Royal', 'linear-gradient(160deg,#E0CCFF,#B98AFF 50%,#8A4FE8)', 'amethyst', '#F3EFFA'],
+  ['desert', 'Desert', 'linear-gradient(160deg,#F8E2A0,#E8B84F 50%,#C28E25)', 'gold', '#F6F1E6'],
+  ['midnight', 'Midnight', 'linear-gradient(160deg,#2C2C2E,#04140D 55%,#3DFFB5)', 'emerald', '#000000'],
+  ['rose', 'Rose', 'linear-gradient(160deg,#FFC1D9,#FF6FA5 50%,#E23D7E)', 'rose', '#FBEFF3'],
+  ['forest', 'Forest', 'linear-gradient(160deg,#A8E6B8,#3FBF6A 50%,#1F8A47)', 'emerald', '#EEF4EE'],
+  ['ruby', 'Ruby', 'linear-gradient(160deg,#FFB0A8,#FF5A4F 50%,#D62828)', 'ruby', '#FBF0EE'],
+  ['mono', 'Mono', 'linear-gradient(160deg,#8E8E93,#3A3A3C 50%,#111113)', 'titanium', '#F2F2F4'],
+  ['coffee', 'Coffee', 'linear-gradient(160deg,#E6C2A0,#C08552 50%,#8C5A33)', 'gold', '#F5EFE8']
+];
 
 /* ---------------- small helpers ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -308,11 +323,12 @@ const defSettings = () => ({
   cardColor: 'sapphire', appearance: 'auto', look: 'classic', hideCats: false, intro: 'writing', introSec: 1.5,
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
+  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqd: null,
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
-const blankSync = () => ({ del: { i: {}, p: {}, c: {} }, orderU: 0, setU: 0 });
-const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], settings: defSettings(), sync: blankSync() });
+const blankSync = () => ({ del: { i: {}, p: {}, c: {}, b: {}, e: {} }, orderU: 0, setU: 0 });
+const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], ledger: { books: [], entries: [] }, settings: defSettings(), sync: blankSync() });
 const okCode = c => typeof c === 'string' && /^[A-Z]{3}$/.test(c);
 
 function normCats(list) {
@@ -337,7 +353,13 @@ function normSettings(st) {
   d.snoozeUntil = num(st.snoozeUntil);
   d.changedAt = num(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
-  if (st.look === 'lime') d.look = 'lime';
+  if (LOOKS.some(l => l[0] === st.look)) d.look = st.look;
+  if (Array.isArray(st.hiddenLooks)) d.hiddenLooks = st.hiddenLooks.filter(k => k !== 'classic' && LOOKS.some(l => l[0] === k));
+  if (st.ledgerOpen === 'swipe') d.ledgerOpen = 'swipe';
+  if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
+  if (st.ledgerColor === 'black' || CARD_COLORS.some(c => c[0] === st.ledgerColor)) d.ledgerColor = st.ledgerColor;
+  if (num(st.cardRate) >= 100 && num(st.cardRate) <= 100000) d.cardRate = +st.cardRate;
+  if (st.iqd && num(st.iqd.mid) > 0) d.iqd = { mid: +st.iqd.mid, buy: num(st.iqd.buy), sell: num(st.iqd.sell), pub: num(st.iqd.pub), off: num(st.iqd.off), at: num(st.iqd.at), src: String(st.iqd.src || '').slice(0, 40) };
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
   if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'off'].includes(st.intro)) d.intro = st.intro;
   if (num(st.introSec) >= 1 && num(st.introSec) <= 5) d.introSec = Math.round(num(st.introSec) * 2) / 2;
@@ -373,6 +395,7 @@ function normalize(raw) {
   out.createdAt = num(s.createdAt) || Date.now();
   out.categories = normCats(s.categories);
   out.settings = normSettings(s.settings);
+  out.ledger = normLedger(s.ledger);
   const catIds = new Set(out.categories.map(c => c.id));
   const pIds = new Set(), iIds = new Set();
   for (const p of s.periods) {
@@ -400,6 +423,9 @@ function normalize(raw) {
       const ni = { id, amt, cat: catIds.has(it.cat) ? it.cat : 'other', note: String(it.note || '').slice(0, 120), ts, c: num(it.c) || ts };
       if (okCode(it.oc) && it.oc !== np.currency && Math.round(+it.oa) > 0 && num(it.rate) > 0) { ni.oc = it.oc; ni.oa = Math.round(+it.oa); ni.rate = +it.rate; }
       if (it.imp) ni.imp = String(it.imp);
+      const f = it.fx;
+      if (f && (f.m === 'cash' || f.m === 'card') && okCode(f.c) && num(f.usd) > 0 && num(f.iqd) > 0 && num(f.ru) > 0)
+        ni.fx = { m: f.m, c: f.c, ru: +f.ru, mq: num(f.mq), cq: num(f.cq), usd: +f.usd, iqd: +f.iqd };
       ni.u = num(it.u) || ni.c;
       np.items.push(ni);
     }
@@ -407,7 +433,7 @@ function normalize(raw) {
   }
   out.sync = blankSync();
   const sy = s.sync && typeof s.sync === 'object' ? s.sync : {};
-  for (const t of ['i', 'p', 'c']) {
+  for (const t of ['i', 'p', 'c', 'b', 'e']) {
     const src = sy.del && sy.del[t] && typeof sy.del[t] === 'object' ? sy.del[t] : {};
     for (const id of Object.keys(src)) if (num(src[id]) > 0) out.sync.del[t][id] = num(src[id]);
   }
@@ -423,6 +449,33 @@ function normalize(raw) {
   const c = out.periods.find(p => p.end == null);
   if (c && !(s.settings && okCode(s.settings.mainCurrency))) out.settings.mainCurrency = c.currency;
   if (c && !out.settings.favorites.includes(c.currency)) out.settings.favorites.unshift(c.currency);
+  return out;
+}
+// the Ledger: books (one per person) and what was given each way
+function normLedger(src) {
+  const out = { books: [], entries: [] }, bIds = new Set(), eIds = new Set();
+  const g = src && typeof src === 'object' ? src : {};
+  for (const b of Array.isArray(g.books) ? g.books : []) {
+    if (!b || typeof b.id !== 'string' || !b.id || bIds.has(b.id)) continue;
+    const name = String(b.name || '').trim().slice(0, 40);
+    if (!name) continue;
+    bIds.add(b.id);
+    const nb = { id: b.id, name, col: clamp(Math.round(num(b.col)), 0, PAL.length - 1), c: num(b.c) || Date.now() };
+    if (num(b.u)) nb.u = num(b.u);
+    out.books.push(nb);
+  }
+  for (const e of Array.isArray(g.entries) ? g.entries : []) {
+    if (!e || typeof e.id !== 'string' || !e.id || eIds.has(e.id) || !bIds.has(e.b)) continue;
+    const amt = Math.round(+e.amt);
+    if (!(amt > 0) || !okCode(e.cur) || !Number.isFinite(+e.ts)) continue;
+    eIds.add(e.id);
+    const ne = { id: e.id, b: e.b, dir: e.dir === 'in' ? 'in' : 'out', amt, cur: e.cur, note: String(e.note || '').slice(0, 120), ts: +e.ts, c: num(e.c) || +e.ts };
+    const paid = Math.round(num(e.paid));
+    if (paid > 0) ne.paid = Math.min(paid, amt);
+    if (ne.paid >= amt) ne.pd = num(e.pd) || +e.ts;
+    if (num(e.u)) ne.u = num(e.u);
+    out.entries.push(ne);
+  }
   return out;
 }
 function load() {
@@ -446,8 +499,8 @@ function write() {
 }
 // call after every change the user makes: saves, and schedules the GitHub copy
 /* ---------------- change tracking (for sync between devices) ---------------- */
-const SHARED_SETTINGS = ['cardColor', 'mainCurrency', 'favorites', 'manualRates'];
-const sigItem = (it, pid) => JSON.stringify([pid, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.rate || 0]);
+const SHARED_SETTINGS = ['cardColor', 'mainCurrency', 'favorites', 'manualRates', 'cardRate'];
+const sigItem = (it, pid) => JSON.stringify([pid, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.rate || 0, it.fx ? [it.fx.m, it.fx.usd, it.fx.iqd] : 0]);
 const sigPeriod = p => JSON.stringify([p.name, p.start, p.end, p.currency, p.gaps || null]);
 const sigCat = c => JSON.stringify([c.name, c.icon, c.color, c.hidden]);
 const sigShared = st => JSON.stringify(SHARED_SETTINGS.map(k => st.settings[k]));
@@ -455,6 +508,9 @@ function signatures(st) {
   const m = new Map();
   for (const p of st.periods) { m.set('p:' + p.id, sigPeriod(p)); for (const it of p.items) m.set('i:' + it.id, sigItem(it, p.id)); }
   for (const c of st.categories) m.set('c:' + c.id, sigCat(c));
+  const lg = st.ledger || { books: [], entries: [] };
+  for (const b of lg.books) m.set('b:' + b.id, JSON.stringify([b.name, b.col]));
+  for (const e of lg.entries) m.set('e:' + e.id, JSON.stringify([e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]));
   m.set('order', st.categories.map(c => c.id).join(','));
   m.set('set', sigShared(st));
   return m;
@@ -468,15 +524,18 @@ function stampChanges() {
       for (const it of p.items) if (shadow.get('i:' + it.id) !== next.get('i:' + it.id)) it.u = now;
     }
     for (const c of S.categories) if (shadow.get('c:' + c.id) !== next.get('c:' + c.id)) c.u = now;
+    const lg = S.ledger || { books: [], entries: [] };
+    for (const b of lg.books) if (shadow.get('b:' + b.id) !== next.get('b:' + b.id)) b.u = now;
+    for (const e of lg.entries) if (shadow.get('e:' + e.id) !== next.get('e:' + e.id)) e.u = now;
     if (shadow.get('order') !== next.get('order')) sy.orderU = now;
     if (shadow.get('set') !== next.get('set')) sy.setU = now;
     for (const k of shadow.keys()) {
       const t = k[0];
-      if ((t === 'i' || t === 'p' || t === 'c') && k[1] === ':' && !next.has(k)) sy.del[t][k.slice(2)] = now;
+      if ('ipcbe'.includes(t) && k[1] === ':' && !next.has(k)) (sy.del[t] || (sy.del[t] = {}))[k.slice(2)] = now;
     }
   }
   // something that is back (e.g. after Undo) is no longer deleted
-  for (const k of next.keys()) { const t = k[0]; if ((t === 'i' || t === 'p' || t === 'c') && k[1] === ':') delete sy.del[t][k.slice(2)]; }
+  for (const k of next.keys()) { const t = k[0]; if ('ipcbe'.includes(t) && k[1] === ':' && sy.del[t]) delete sy.del[t][k.slice(2)]; }
   shadow = next;
 }
 function persist() { S.settings.changedAt = Date.now(); stampChanges(); const ok = write(); ghSchedule(); return ok; }
@@ -679,7 +738,7 @@ function getRate(from, to) {
 }
 
 /* ---------------- UI state, navigation ---------------- */
-const ui = { tab: 'home', stack: [], insights: uiPrefs.insights || 'year', iy: null, im: null, icur: null };
+const ui = { tab: 'home', stack: [], ledger: false, insights: uiPrefs.insights || 'year', iy: null, im: null, icur: null };
 let ob = { currency: 'EGP', start: null };
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -719,20 +778,21 @@ function setTab(t) { ui.tab = t; ui.stack = []; render(); scrollTopNow(0); windo
 /* ---------------- theme ---------------- */
 let mq = null;
 try { mq = window.matchMedia('(prefers-color-scheme: dark)'); } catch (e) { mq = null; }
-const isDark = () => S && (S.settings.appearance === 'dark' || (S.settings.appearance === 'auto' && mq && mq.matches));
+const isDark = () => S && (S.settings.look === 'midnight' || S.settings.appearance === 'dark' || (S.settings.appearance === 'auto' && mq && mq.matches));
 // the opening animation is on screen (the status bar takes the card's color meanwhile)
 let splashOn = document.documentElement.classList.contains('app-open');
 function applyTheme() {
   const root = document.documentElement;
   const st = S ? S.settings : defSettings();
-  root.dataset.theme = st.appearance;
+  root.dataset.theme = st.look === 'midnight' ? 'dark' : st.appearance;
   root.dataset.card = st.cardColor;
-  root.dataset.look = st.look === 'lime' ? 'lime' : 'classic';
+  const lk = LOOKS.find(l => l[0] === st.look) || LOOKS[0];
+  root.dataset.look = lk[0];
   const dark = isDark();
   const meta = $('meta[name="theme-color"]');
   const sp = root.getAttribute('data-splash') || '';
   if (meta) meta.setAttribute('content', splashOn ? (sp === 'lime' ? '#D4FB58' : (CARD_HEX[st.cardColor] || CARD_HEX.sapphire)[/^wallet/.test(sp) ? 2 : 1])
-    : dark ? '#000000' : st.look === 'lime' ? '#F1F5E8' : '#F2F2F7');
+    : dark ? '#000000' : lk[4]);
   const cs = $('meta[name="color-scheme"]');
   if (cs) cs.setAttribute('content', st.appearance === 'auto' ? 'light dark' : st.appearance);
 }
@@ -775,6 +835,7 @@ function render() {
   document.body.classList.toggle('wide', wide);
   document.body.classList.toggle('split-on', inSplit);
   $('#view').innerHTML = html;
+  ledgerAfter();
   if (inSplit) markSelected();
   $$('#tabbar .tab').forEach(b => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 }
@@ -1001,10 +1062,26 @@ function catStack(p, st) {
   });
   return `<div class="cstack" style="height:${(n - 1) * s + H}px">${cards.join('')}</div>`;
 }
+// the latest expenses: today and yesterday each with its total, then older ones
+function recentHTML(p) {
+  const items = sortItems(p.items), t0 = sod(Date.now()), y0 = sod(addDays(t0, -1));
+  const td = items.filter(it => sod(it.ts) === t0), yd = items.filter(it => sod(it.ts) === y0);
+  const older = items.filter(it => sod(it.ts) < y0).slice(0, isWide() ? 8 : 5);
+  const see = `<button class="lnk" data-act="openPeriod" data-id="${p.id}" data-to="exp">See all</button>`;
+  const tot = list => `<span class="dh-t">${money(list.reduce((s, it) => s + it.amt, 0), p.currency)} ${esc(p.currency)}</span>`;
+  const grp = (title, list, right, mode) => `<div class="sh dh"><h2>${title}</h2><div class="sh-r">${right}</div></div><div class="list">${list.map(it => itemRow(it, p, mode)).join('')}</div>`;
+  let h = '';
+  if (td.length) h += grp('Today', td, tot(td), 'day');
+  if (yd.length) h += grp('Yesterday', yd, tot(yd), 'day');
+  if (older.length) h += grp('Recent', older, see, 'recent');
+  else h += `<div class="dh-see">${see}</div>`;
+  return h;
+}
 TABS.home = () => {
   const p = cur(), st = stats(p);
+  if (ui.ledger) return ledgerHome(p, st);
   let h = largeHeader('My Spending', iconBtn('filter', 'filter', 'Filter by dates') + iconBtn('pdf', 'pdf', 'Export PDF report', ` data-id="${p.id}"`));
-  let g = `<div class="h-card"><div class="mcw">${mainCardHTML(p, { st, act: 'openPeriod', details: true })}</div></div>`;
+  let g = `<div class="h-card">${homeCards(p, st, false)}</div>`;
   g += `<div class="h-tiles">${tilesHTML(p, st)}</div>`;
   const nudge = backupNudge();
   if (nudge) g += `<div class="h-nudge">${nudge}</div>`;
@@ -1014,8 +1091,7 @@ TABS.home = () => {
   }
   const hide = S.settings.hideCats;
   g += `<div class="h-cats">${secHead('Categories', `<button class="pill" data-act="toggleCats" aria-pressed="${!hide}">${ic(hide ? 'eye' : 'eyeOff', 15, 2.2)}${hide ? 'Show' : 'Hide'}</button><button class="lnk" data-act="allCats" data-pid="${p.id}">See all</button>`)}${hide ? '' : catStack(p, st)}</div>`;
-  g += `<div class="h-recent">${secHead('Recent', `<button class="lnk" data-act="openPeriod" data-id="${p.id}" data-to="exp">See all</button>`)}
-    <div class="list">${sortItems(p.items).slice(0, isWide() ? 8 : 5).map(it => itemRow(it, p, 'recent')).join('')}</div></div>`;
+  g += `<div class="h-recent">${recentHTML(p)}</div>`;
   return h + `<div class="hgrid${hide ? ' nocats' : ''}">${g}</div>`;
 };
 
@@ -1081,11 +1157,11 @@ function openAdd(item, period, opts = {}) {
       <span class="snav-r">${item ? `<button class="snav-a red" data-act="delItem">Delete</button>` : ''}</span></div>
     <div class="add-scroll">
       <div class="amt-wrap"><div class="amt-line"><span id="amtV" class="amt zero">0</span><button class="cur-chip" data-act="addCur">${esc(a.cur)}${ic('down', 15, 2.4)}</button></div>
-        <p id="addSub" class="add-sub"></p></div>
+        <p id="addSub" class="add-sub"></p><p id="addFx" class="add-sub fx"></p></div>
       <div id="addCats" class="add-cats" role="group" aria-label="Category"></div>
       <div class="add-fields"><input id="note" class="field grow" type="text" maxlength="120" placeholder="Note (optional)" autocomplete="off" enterkeyhint="done" dir="auto" value="${esc(a.note)}">
         <button class="field when" data-act="when">${ic('calendar', 16, 2)}<span id="whenTxt"></span></button></div>
-      <div class="save-wrap"><button id="saveBtn" class="btn save" data-act="saveItem" disabled>Type the amount</button></div>
+      <div class="save-wrap save2"><button id="saveBtn" class="btn save" data-act="saveItem" data-m="cash" disabled>Type the amount</button><button id="saveCard" class="btn save card" data-act="saveItem" data-m="card" hidden>Iraqi card</button></div>
     </div>
     <div class="kb"><div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'].map(k => `<button class="key${k === 'back' ? ' del' : ''}" data-act="key" data-k="${k}"${k === '.' ? ' aria-label="Decimal point"' : k === 'back' ? ' aria-label="Delete last digit"' : ''}>${k === 'back' ? ic('backspace', 26, 1.8) : k}</button>`).join('')}</div></div>
   </div>`;
@@ -1154,7 +1230,16 @@ function updateAdd() {
   const cents = amtCents(a.amt), btn = $('#saveBtn');
   const needRate = a.cur !== p.currency && !a.rate;
   btn.disabled = !(cents > 0 && a.cat) || needRate;
-  btn.textContent = !(cents > 0) ? 'Type the amount' : !a.cat ? 'Pick a category' : needRate ? 'Enter the rate first' : `Save ${amtDisplay(a.amt)} ${a.cur}`;
+  const card = $('#saveCard'), item = a.editId ? p.items.find(i => i.id === a.editId) : null, was = item && item.fx ? item.fx.m : '';
+  if (btn.disabled) { btn.textContent = !(cents > 0) ? 'Type the amount' : !a.cat ? 'Pick a category' : 'Enter the rate first'; btn.removeAttribute('aria-label'); if (card) card.hidden = true; }
+  else {
+    btn.innerHTML = `${ic('coins', 18, 2.2)}<span>Paid cash</span>`;
+    btn.setAttribute('aria-label', `Save ${amtDisplay(a.amt)} ${a.cur}, paid cash`);
+    btn.classList.toggle('was', was === 'cash');
+    if (card) { card.hidden = false; card.innerHTML = `${ic('card', 18, 2.2)}<span>Iraqi card</span>`; card.setAttribute('aria-label', `Save ${amtDisplay(a.amt)} ${a.cur}, paid with the Iraqi card`); card.classList.toggle('was', was === 'card'); }
+  }
+  const fxl = $('#addFx');
+  if (fxl) fxl.innerHTML = addFxText(a, p);
 }
 function keyPress(k) {
   const a = addState;
@@ -1170,7 +1255,7 @@ function keyPress(k) {
   a.amt = s;
   updateAdd();
 }
-function saveItem() {
+function saveItem(method) {
   const a = addState;
   if (!a) return;
   const p = byId(a.pid);
@@ -1194,12 +1279,16 @@ function saveItem() {
   }
   if (foreign) Object.assign(it, { oc: a.cur, oa: cents, rate: a.rate });
   else { delete it.oc; delete it.oa; delete it.rate; }
+  // its value in USD and IQD, kept from today (only for expenses added from version 2.3 on)
+  const m = method === 'card' ? 'card' : 'cash';
+  if (!a.editId) { const f = fxFor(cents, a.cur, m, null); if (f) it.fx = f; }
+  else if (it.fx) { const f = fxFor(cents, a.cur, m, it.fx); if (f) it.fx = f; }
   if (foreign) {
     const rc = S.settings.recentCur.filter(c => c !== a.cur);
     rc.unshift(a.cur);
     S.settings.recentCur = rc.slice(0, 6);
   }
-  const msg = `${a.editId ? 'Updated' : 'Saved'} \u00b7 ${catName(a.cat)} ${amtDisplay(a.amt)} ${a.cur}`;
+  const msg = `${a.editId ? 'Updated' : 'Saved'} \u00b7 ${catName(a.cat)} ${amtDisplay(a.amt)} ${a.cur}${m === 'card' ? ' \u00b7 Iraqi card' : ''}`;
   persist();
   closeAll();
   render();
@@ -1351,6 +1440,7 @@ PAGES.period = pg => {
   ];
   h += `<div class="stats">${cells.map(([k, v]) => `<div><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div>`;
   const act = (a, icon, bg, label, sub = '', red = false, extra = '') => `<button class="row set" data-act="${a}" data-id="${p.id}"${extra}>${setIcon(icon, bg)}<span class="row-b"><span class="row-t${red ? ' red' : ''}">${label}</span>${sub ? `<span class="row-s">${sub}</span>` : ''}</span>${chev()}</button>`;
+  h += periodTotals(p, st);
   h += groupLabel('Actions') + '<div class="list">';
   if (isCur) h += act('startDate', 'calendar', '#FF9500', 'Change start date', `Now ${fMDY(p.start)}`);
   else h += act('addTo', 'plus', '#34C759', 'Add a missed expense', 'Dated inside this period');
@@ -1672,12 +1762,18 @@ TABS.settings = () => {
   try { kb = Math.max(1, Math.round((localStorage.getItem(KEY) || '').length / 1024)); } catch (e) { kb = 0; }
   return largeHeader('Settings') +
     groupLabel('Look') + `<div class="list">
-      <div class="row set">${setIcon('sliders', 'linear-gradient(160deg,#D9FF5A,#86D21F)')}<span class="row-b"><span class="row-t">Theme</span><span class="row-s">Lime matches the app icon</span></span></div>
-      <div class="seg in-list">${[['classic', 'Classic'], ['lime', 'Lime']].map(([k, l]) => `<button data-act="look" data-v="${k}" aria-pressed="${(st.look === 'lime' ? 'lime' : 'classic') === k}">${l}</button>`).join('')}</div>
+      <div class="row set">${setIcon('sliders', 'linear-gradient(160deg,#D9FF5A,#86D21F)')}<span class="row-b"><span class="row-t">Theme</span><span class="row-s">${esc((LOOKS.find(l => l[0] === st.look) || LOOKS[0])[1])} \u00b7 each comes with its card color</span></span></div>
+      ${themeChips()}
       ${r('cardColor', 'palette', '#007AFF', 'Card color', esc(cc[1]), `<span class="swatch k-${cc[0]}"></span>`)}
       <div class="row set">${setIcon('moon', '#5856D6')}<span class="row-b"><span class="row-t">Appearance</span></span></div>
       <div class="seg in-list">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-act="appear" data-v="${k}" aria-pressed="${st.appearance === k}">${l}</button>`).join('')}</div>
       ${r('splashPick', 'sparkles', '#AF52DE', 'Opening animation', introLabel())}</div>` +
+    groupLabel('Ledger') + `<div class="list">
+      <div class="row set">${setIcon('swap', 'linear-gradient(160deg,#2A3517,#0B1005)')}<span class="row-b"><span class="row-t">Open the Ledger</span><span class="row-s">From your spending card to your books</span></span></div>
+      <div class="seg in-list">${[['behind', 'Card behind'], ['swipe', 'Swipe']].map(([k, l]) => `<button data-act="ledgerOpen" data-v="${k}" aria-pressed="${st.ledgerOpen === k}">${l}</button>`).join('')}</div>
+      ${r('ledgerLookPick', 'book', '#FF9500', 'Books look', esc((LEDGER_LOOKS.find(l => l[0] === st.ledgerLook) || LEDGER_LOOKS[0])[1]))}
+      ${r('ledgerColor', 'palette', '#3A3A3C', 'Ledger card color', esc((LEDGER_COLORS.find(c => c[0] === st.ledgerColor) || LEDGER_COLORS[0])[1]), `<span class="swatch ${st.ledgerColor === 'black' ? 'k-ink' : 'k-' + st.ledgerColor}"></span>`)}
+      ${r('iqdInfo', 'globe', '#0A84FF', 'Dinar rate', iqdRate() ? `${iqdMarket() ? 'Market' : 'Yours'} \u00b7 ${rateFmt(iqdRate())}` : 'Not loaded')}</div>` +
     groupLabel('Money') + `<div class="list">
       ${r('categories', 'tagI', '#FF9500', 'Categories', String(S.categories.length))}
       ${r('mainCur', 'coins', '#34C759', 'Main currency', esc(st.mainCurrency))}
@@ -1995,8 +2091,8 @@ const SYNC_PERIOD_KEYS = ['name', 'start', 'end', 'currency', 'gaps', 'imp', 'u'
 function mergeStates(L, R) {
   const now = Date.now();
   const M = JSON.parse(JSON.stringify(L));            // this device's own settings stay as they are
-  const del = { i: {}, p: {}, c: {} };
-  for (const t of ['i', 'p', 'c']) for (const st of [L, R]) {
+  const del = { i: {}, p: {}, c: {}, b: {}, e: {} };
+  for (const t of ['i', 'p', 'c', 'b', 'e']) for (const st of [L, R]) {
     const src = (st.sync && st.sync.del && st.sync.del[t]) || {};
     for (const id of Object.keys(src)) del[t][id] = Math.max(del[t][id] || 0, src[id]);
   }
@@ -2046,6 +2142,16 @@ function mergeStates(L, R) {
     }
   }
   M.periods = periods;
+  // the Ledger: newest version of each book and entry; an entry goes with its book
+  const lb = new Map(), le = new Map();
+  for (const st of [L, R]) {
+    const g = st.ledger || { books: [], entries: [] };
+    for (const b of g.books || []) { const c = lb.get(b.id); if (!c || newer(c, b)) lb.set(b.id, b); }
+    for (const e of g.entries || []) { const c = le.get(e.id); if (!c || newer(c, e)) le.set(e.id, e); }
+  }
+  const books = Array.from(lb.values()).filter(b => !gone('b', b.id, b.u)).sort((a, b) => (a.c || 0) - (b.c || 0));
+  const bset = new Set(books.map(b => b.id));
+  M.ledger = { books: books.map(b => JSON.parse(JSON.stringify(b))), entries: Array.from(le.values()).filter(e => bset.has(e.b) && !gone('e', e.id, e.u)).map(e => JSON.parse(JSON.stringify(e))) };
   // settings shared by all devices (card color, main currency, favorites, your exchange rates)
   const ls = (L.sync && L.sync.setU) || 0, rs = (R.sync && R.sync.setU) || 0;
   if (rs > ls) for (const k of SHARED_SETTINGS) M.settings[k] = JSON.parse(JSON.stringify(R.settings[k]));
@@ -2053,13 +2159,17 @@ function mergeStates(L, R) {
   return normalize(M);
 }
 // the parts that are synced, written the same way whatever order they came in
+function ledgerSig(st) {
+  const g = st.ledger || { books: [], entries: [] }, by = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  return [g.books.map(b => [b.id, b.u || 0, b.name, b.col]).sort(by), g.entries.map(e => [e.id, e.u || 0, e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]).sort(by)];
+}
 function syncSig(st) {
   const items = [];
-  const per = st.periods.map(p => { for (const it of p.items) items.push([it.id, p.id, it.u || 0, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0]); return [p.id, p.u || 0, p.name, p.start, p.end, p.currency, p.gaps || null]; }).sort();
+  const per = st.periods.map(p => { for (const it of p.items) items.push([it.id, p.id, it.u || 0, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.fx ? [it.fx.m, it.fx.usd, it.fx.iqd] : 0]); return [p.id, p.u || 0, p.name, p.start, p.end, p.currency, p.gaps || null]; }).sort();
   items.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const del = {};
-  for (const t of ['i', 'p', 'c']) del[t] = Object.keys((st.sync && st.sync.del[t]) || {}).sort().map(k => [k, st.sync.del[t][k]]);
-  return JSON.stringify([per, items, st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
+  for (const t of ['i', 'p', 'c', 'b', 'e']) del[t] = Object.keys((st.sync && st.sync.del[t]) || {}).sort().map(k => [k, st.sync.del[t][k]]);
+  return JSON.stringify([ledgerSig(st), per, items, st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
 }
 // put merged data in place (not a local edit: nothing gets new change times)
 function applyMerged(M) {
@@ -3018,6 +3128,516 @@ function exportPdf(makeData, fileName) {
     });
 }
 
+/* ---------------- My Ledger: one debt book per person ----------------
+ * S.ledger = { books: [{ id, name, col (index into PAL), c, u }],
+ *              entries: [{ id, b (book id), dir: 'out' = I gave them | 'in' = they gave me, amt (cents), cur, note, ts (noon), c, u,
+ *                          paid? (cents given back so far), pd? (when all of it was given back) }] }
+ * Totals are in US dollars. IQD always goes through USD, at the market rate (IQWealth) or the Iraqi card rate. */
+const LEDGER_LOOKS = [['wallet', 'Wallet passes', 'Colored passes, stacked like your categories'], ['notebook', 'Notebook', 'An open notebook: their page and yours'],
+  ['balance', 'Balance bar', 'A clean list with a bar for each person'], ['tiles', 'Tiles', 'A colored tile for each person']];
+const BOOK_COLS = [8, 4, 2, 6, 0, 9, 3, 7, 5, 10, 1, 11, 12];
+const LEDGER_COLORS = [['black', 'Black']].concat(CARD_COLORS);
+const CUR_NAMES = { EGP: 'Egyptian pound', USD: 'US dollar', IQD: 'Iraqi dinar', EUR: 'Euro', GBP: 'British pound', SAR: 'Saudi riyal', AED: 'UAE dirham', TRY: 'Turkish lira', JOD: 'Jordanian dinar', KWD: 'Kuwaiti dinar' };
+
+/* ---- the dinar's market rate (IQWealth, iraqsm.com: free with credit, 60 minutes late) ---- */
+const IQD_SOURCES = [
+  { url: 'https://iraqsm.com/data/fx.json', parse: j => j && j.parallel ? { buy: +j.parallel.buy, sell: +j.parallel.sell, pub: Date.parse(j.parallel.publishedAt) || 0, off: j.official ? num(j.official.cbi) : 0 } : null },
+  // a copy made every few hours by this app's GitHub repository, for phones that can't read the site directly
+  { url: 'https://raw.githubusercontent.com/myspending/my-spending/rates/iqd.json', parse: j => j && j.buy ? { buy: +j.buy, sell: +j.sell, pub: num(j.pub), off: num(j.off) } : null }
+];
+let iqdJob = null;
+function refreshIqd(force = false) {
+  const q = S.settings.iqd;
+  if (!force && q && Date.now() - q.at < 3 * 3600e3) return Promise.resolve(q);
+  if (iqdJob) return iqdJob;
+  iqdJob = (async () => {
+    for (const src of IQD_SOURCES) {
+      try {
+        const r = src.parse(await fetchJSON(src.url, 8000));
+        if (!r || !(r.buy > 0) || !(r.sell > 0)) continue;
+        const mid = Math.round((r.buy + r.sell) / 2 * 100) / 100;
+        if (mid < 300 || mid > 10000) continue;
+        S.settings.iqd = { mid, buy: r.buy, sell: r.sell, pub: r.pub, off: r.off, at: Date.now(), src: 'IQWealth' };
+        write();
+        return S.settings.iqd;
+      } catch (e) { /* try the next source */ }
+    }
+    throw new Error('offline');
+  })().finally(() => { iqdJob = null; });
+  return iqdJob;
+}
+const iqdMarket = () => { const q = S.settings.iqd; return q && q.mid > 0 ? q.mid : 0; };
+// IQD for 1 USD: the market rate, else your own rate, else the online one
+function iqdRate() { const m = iqdMarket(); if (m) return m; const r = getRate('USD', 'IQD'); return r ? r.rate : 0; }
+// how many of `code` make 1 USD (0 when unknown)
+function perUsd(code) { if (code === 'USD') return 1; if (code === 'IQD') return iqdRate(); const r = getRate('USD', code); return r ? r.rate : 0; }
+const toUsd = (cents, code) => { const r = perUsd(code); return r ? cents / 100 / r : null; };
+const rateFmt = v => nfmt(v, v % 1 ? 1 : 0);
+const nfmt = (v, d = 0) => (+v || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+function usdStr(v) { const a = Math.abs(v || 0); return a >= 10 || a === 0 ? nfmt(Math.round(a)) : nfmt(a, 2); }
+const parseAmt = s => amtCents(String(s || '').replace(/[^\d.]/g, ''));
+
+/* ---- each expense's value in USD and IQD, kept from the moment it is saved ---- */
+// m: 'cash' (IQD at the market rate) or 'card' (the Iraqi card's fixed rate); prev: the rates it was saved with
+function fxFor(cents, code, m, prev) {
+  const amount = cents / 100;
+  const mq = (prev && prev.mq) || iqdRate(), cq = (prev && prev.cq) || S.settings.cardRate;
+  const q = m === 'card' ? cq : mq;
+  if (!(q > 0) || !(amount > 0)) return null;
+  let usd, iqd, ru;
+  if (code === 'IQD') { ru = q; usd = amount / q; iqd = amount; }
+  else {
+    ru = (prev && prev.c === code && prev.ru) || perUsd(code);
+    if (!(ru > 0)) return null;
+    usd = amount / ru; iqd = usd * q;
+  }
+  return { m, c: code, ru, mq, cq, usd: Math.round(usd * 100) / 100, iqd: Math.round(iqd) };
+}
+function addFxText(a, p) {
+  const cents = amtCents(a.amt);
+  if (!(cents > 0)) return '';
+  const it = a.editId ? p.items.find(i => i.id === a.editId) : null;
+  if (it && !it.fx) return '';                    // expenses from before keep no USD and IQD values
+  const prev = it && it.fx && it.fx.c === a.cur ? it.fx : null;
+  const cash = fxFor(cents, a.cur, 'cash', prev), card = fxFor(cents, a.cur, 'card', prev);
+  if (!cash && !card) return `<span>No USD rate for ${esc(a.cur)} yet</span>`;
+  const was = it ? `<span class="fx-was">${it.fx.m === 'card' ? 'Iraqi card' : 'Cash'}</span> ` : '';
+  if (a.cur === 'IQD') return `${was}\u2248 <b>${nfmt(cash ? cash.usd : 0, 2)} USD</b> cash \u00b7 <b>${nfmt(card ? card.usd : 0, 2)} USD</b> Iraqi card`;
+  const usd = (cash || card).usd;
+  return `${was}${a.cur === 'USD' ? '' : `\u2248 <b>${nfmt(usd, 2)} USD</b> \u00b7 `}IQD <b>${cash ? nfmt(cash.iqd) : '\u2013'}</b> cash \u00b7 <b>${card ? nfmt(card.iqd) : '\u2013'}</b> Iraqi card`;
+}
+// Details: the period in its own currency, in USD and in IQD
+function periodTotals(p, st) {
+  const fx = p.items.filter(it => it.fx);
+  const n = fx.length;
+  if (!n && p.end != null) return '';
+  const u = fx.reduce((s, it) => s + it.fx.usd, 0), q = fx.reduce((s, it) => s + it.fx.iqd, 0), c = p.currency;
+  const row = (code, sub, val) => `<div class="row"><span class="cb">${esc(code)}</span><span class="row-b"><span class="row-t">${esc(CUR_NAMES[code] || code)}</span><span class="row-s">${sub}</span></span><span class="row-v">${val}</span></div>`;
+  let h = groupLabel('Totals') + '<div class="list tot">' + row(c, 'What you spent', `${money(st.total, c)} ${esc(c)}`);
+  if (c !== 'USD') h += row('USD', 'Each at its day\u2019s rate', n ? `${nfmt(u, 2)} USD` : '\u2013');
+  if (c !== 'IQD') h += row('IQD', 'Via USD, cash or card', n ? `${nfmt(q)} IQD` : '\u2013');
+  h += '</div>';
+  if (n < st.count) h += footNote(n ? `USD and IQD count ${n} of ${plural(st.count, 'expense')}: the ones added since version 2.3.` : 'USD and IQD count the expenses you add from now on.');
+  return h;
+}
+
+/* ---- the ledger's data ---- */
+const LDG = () => S.ledger || (S.ledger = { books: [], entries: [] });
+const bookById = id => LDG().books.find(b => b.id === id);
+const entryById = id => LDG().entries.find(e => e.id === id);
+const left = e => Math.max(0, e.amt - (e.paid || 0));
+const bookGrad = b => { const p = PAL[b.col] || PAL[8]; return `--a:${p[0]};--b:${p[1]}`; };
+function nextCol() { const used = new Set(LDG().books.map(b => b.col)); const f = BOOK_COLS.find(c => !used.has(c)); return f == null ? BOOK_COLS[LDG().books.length % BOOK_COLS.length] : f; }
+function curOrder(a, b) { const f = S.settings.favorites, ia = f.indexOf(a), ib = f.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : a > b ? 1 : 0); }
+function bookSums(b) {
+  const me = {}, them = {};
+  for (const e of LDG().entries) {
+    if (e.b !== b.id) continue;
+    const r = left(e);
+    if (!(r > 0)) continue;
+    const side = e.dir === 'out' ? me : them;
+    side[e.cur] = (side[e.cur] || 0) + r;
+  }
+  let meU = 0, themU = 0, miss = false;
+  for (const c of Object.keys(me)) { const u = toUsd(me[c], c); if (u == null) miss = true; else meU += u; }
+  for (const c of Object.keys(them)) { const u = toUsd(them[c], c); if (u == null) miss = true; else themU += u; }
+  const lines = o => Object.keys(o).sort(curOrder).map(c => [o[c], c]);
+  return { b, me: lines(me), them: lines(them), meU, themU, net: meU - themU, miss };
+}
+function sortedBooks() {
+  return LDG().books.map(bookSums).sort((x, y) => ((y.me.length + y.them.length ? 1 : 0) - (x.me.length + x.them.length ? 1 : 0)) || Math.abs(y.net) - Math.abs(x.net) || x.b.c - y.b.c);
+}
+function ledgerAll() {
+  let getU = 0, giveU = 0;
+  for (const b of LDG().books) { const s = bookSums(b); getU += s.meU; giveU += s.themU; }
+  return { getU, giveU, n: LDG().books.length };
+}
+function netText(x) { return x.net >= 0.005 ? ['You get back', 'g'] : x.net <= -0.005 ? ['You give back', 'o'] : [x.me.length + x.them.length ? 'Even' : 'All settled', 'z']; }
+const curLines = (lines, sep = '<br>') => lines.length ? lines.map(([c, k]) => `${money(c, k)} <i>${esc(k)}</i>`).join(sep) : '<span class="none">Nothing</span>';
+
+/* ---- the Ledger card on Home (behind the spending card, or one swipe away) ---- */
+const ledgerCls = (col = S.settings.ledgerColor) => (col === 'black' ? 'k-ink' : `k-${col}`) + (lightCard(col) ? ' lt-card' : '');
+function ledgerCardHTML(opts = {}) {
+  const t = ledgerAll(), tag = opts.act ? 'button' : 'div';
+  return `<${tag} class="mc lgc ${ledgerCls(opts.color)}"${opts.act ? ` data-act="${opts.act}"` : ''} aria-label="My ledger. To get back ${usdStr(t.getU)} US dollars. To give back ${usdStr(t.giveU)} US dollars."><span class="holo"></span>
+    <span class="mc-lo lg-lo"><b>my</b><br>ledger</span><span class="mc-cp">${plural(t.n, 'book')}</span>
+    <span class="lg2 l"><span class="k">To get back</span><span class="v">${usdStr(t.getU)}<small>USD</small></span></span>
+    <span class="lg2 r"><span class="k">To give back</span><span class="v">${usdStr(t.giveU)}<small>USD</small></span></span>
+    <span class="lg2f">All totals in US dollars</span></${tag}>`;
+}
+function peekHTML(which, p, st) {
+  if (which === 'ledger') {
+    const t = ledgerAll();
+    return `<button class="pk ${ledgerCls()}" data-act="ledgerSwap" aria-label="Open my ledger"><span class="pk-in"><span class="pk-lo"><b>my</b>ledger</span><span class="pk-r"><small>to get back</small>${usdStr(t.getU)} USD</span></span></button>`;
+  }
+  const c = S.settings.cardColor;
+  return `<button class="pk k-${c}${lightCard(c) ? ' lt-card' : ''}" data-act="ledgerSwap" aria-label="Back to my spending"><span class="pk-in"><span class="pk-lo"><b>my</b>spending</span><span class="pk-r"><small>total spent</small>${money(st.total, p.currency)} ${esc(p.currency)}</span></span></button>`;
+}
+function homeCards(p, st, onLedger) {
+  const spend = mainCardHTML(p, { st, act: 'openPeriod', details: true });
+  if (S.settings.ledgerOpen === 'swipe') {
+    return `<div class="mcw pgw"><div class="pager" id="pager">${spend}${ledgerCardHTML({ act: 'ledgerCard' })}</div>
+      <div class="dots" aria-hidden="true"><i${onLedger ? '' : ' class="on"'}></i><i${onLedger ? ' class="on"' : ''}></i></div></div>`;
+  }
+  return `<div class="mcw wst">${onLedger ? peekHTML('spend', p, st) + ledgerCardHTML({ act: 'ledgerCard' }) : peekHTML('ledger', p, st) + spend}</div>`;
+}
+let pagerT = null;
+// after each render: put the swipe pager on the card that is showing, and switch when a swipe ends on the other one
+function ledgerAfter() {
+  const pg = document.getElementById('pager');
+  if (!pg) return;
+  pg.scrollLeft = ui.ledger ? pg.scrollWidth : 0;
+  pg.addEventListener('scroll', () => {
+    clearTimeout(pagerT);
+    pagerT = setTimeout(() => {
+      const max = pg.scrollWidth - pg.clientWidth;
+      if (max <= 0 || !pg.isConnected) return;
+      const on = pg.scrollLeft > max / 2;
+      if (on !== !!ui.ledger) { ui.ledger = on; render(); }
+    }, 140);
+  }, { passive: true });
+}
+function rateLine() {
+  const q = S.settings.iqd, m = iqdRate(), mc = S.settings.mainCurrency;
+  const parts = [];
+  if (m) parts.push(`<b>1 USD = ${rateFmt(m)} IQD</b>${q && q.mid ? ' market' : ''}`);
+  if (mc !== 'USD' && mc !== 'IQD') { const r = perUsd(mc); if (r) parts.push(`${rateStr(r)} ${esc(mc)}`); }
+  return `<button class="lg-rate" data-act="iqdInfo">${ic('globe', 15, 2)}<span>${parts.join(' \u00b7 ') || 'No dinar rate yet'}</span><span class="src">${q && q.mid ? 'IQWealth' : 'Rates'}</span></button>`;
+}
+function ledgerHome(p, st) {
+  let h = largeHeader('Ledger', iconBtn('newBook', 'plus', 'New book'));
+  let g = `<div class="h-card">${homeCards(p, st, true)}</div><div class="h-tiles">${rateLine()}</div>`;
+  const books = sortedBooks();
+  if (!books.length) g += `<div class="h-cats">${emptyState('book', 'No books yet', 'Tap <b>+</b> at the top and write a name. Each person gets a book: what you gave them, and what they gave you.')}</div>`;
+  else g += `<div class="h-cats">${secHead('Books', `<button class="pill" data-act="newBook">${ic('plus', 15, 2.4)}New book</button>`)}${booksHTML(books)}</div>`;
+  return h + `<div class="hgrid ledger-home">${g}</div>`;
+}
+
+/* ---- the four looks for the list of books ---- */
+function booksHTML(books) {
+  const look = S.settings.ledgerLook;
+  if (look === 'notebook') return books.map(notebookBook).join('');
+  if (look === 'balance') return books.map(balanceBook).join('');
+  if (look === 'tiles') return `<div class="tg4">${books.map(tileBook).join('')}<button class="tl new" data-act="newBook">${ic('plus', 22, 2.4)}New book</button></div>`;
+  return walletBooks(books);
+}
+function walletBooks(books) {
+  const s = 54, H = 236, n = books.length;
+  const cards = books.map((x, i) => {
+    const b = x.b, [nt, cls] = netText(x), nm = esc(b.name);
+    if (i === 0) return `<button class="cs pa" data-act="openBook" data-id="${b.id}" style="top:0;height:${H}px;z-index:100;${bookGrad(b)}"><span class="pa-h"><span class="pa-t">Me &amp; ${nm}</span><span class="pa-net">${nt}${cls !== 'z' ? ` ${usdStr(x.net)} USD` : ''}</span></span>
+      <span class="pa-c"><span class="pa-p"><span class="pa-n">${nm}</span><span class="pa-s">gets back</span><span class="pa-v">${usdStr(x.themU)}<small>USD</small></span><span class="pa-l">${curLines(x.them)}</span></span>
+      <span class="pa-p"><span class="pa-n">Me</span><span class="pa-s">get back</span><span class="pa-v">${usdStr(x.meU)}<small>USD</small></span><span class="pa-l">${curLines(x.me)}</span></span></span></button>`;
+    return `<button class="cs" data-act="openBook" data-id="${b.id}" style="top:${H - 150 + s * i}px;z-index:${100 - i};${bookGrad(b)}"><span class="cs-row bt"><span class="cs-nm">Me &amp; ${nm}</span><span class="cs-pc">${nt.toLowerCase()}</span>${cls !== 'z' ? `<span class="cs-am">${usdStr(x.net)}<small>USD</small></span>` : ''}</span></button>`;
+  });
+  return `<div class="cstack bstack" style="height:${n > 1 ? H - 150 + s * (n - 1) + 150 : H}px">${cards.join('')}</div>`;
+}
+function notebookBook(x) {
+  const b = x.b, [nt, cls] = netText(x), nm = esc(b.name);
+  return `<button class="nb2" data-act="openBook" data-id="${b.id}"><span class="nb2-t">Me &amp; ${nm}</span><span class="nb2-p">
+    <span class="nbp"><span class="nm o">${nm}</span><span class="sb">gets back</span><span class="vv">${usdStr(x.themU)}<small>USD</small></span><span class="ln">${curLines(x.them)}</span></span>
+    <span class="nbp r"><span class="nm g">Me</span><span class="sb">get back</span><span class="vv">${usdStr(x.meU)}<small>USD</small></span><span class="ln">${curLines(x.me)}</span></span></span>
+    <span class="nb2-net"><span>${cls === 'z' ? nt : 'Net: ' + nt.toLowerCase()}</span>${cls !== 'z' ? `<b class="${cls}">${usdStr(x.net)} USD</b>` : ''}</span></button>`;
+}
+function balanceBook(x) {
+  const b = x.b, [nt, cls] = netText(x), nm = esc(b.name), o = x.themU, m = x.meU, w = o + m > 0 ? 100 * o / (o + m) : 50;
+  const bars = (o > 0 ? `<i class="o" style="width:${Math.max(3, w).toFixed(1)}%"></i>` : '') + (m > 0 ? `<i class="g" style="width:${Math.max(3, 100 - w).toFixed(1)}%"></i>` : '');
+  return `<button class="bc" data-act="openBook" data-id="${b.id}"><span class="bc-h"><span class="bc-t">Me &amp; ${nm}</span><span class="bc-net ${cls}"><small>${nt.toLowerCase()}</small>${cls !== 'z' ? `${usdStr(x.net)} USD` : ''}</span></span>
+    <span class="bc-bar">${bars}</span><span class="bc-ends"><span class="o">${nm} \u00b7 ${usdStr(o)} USD</span><span class="g">Me \u00b7 ${usdStr(m)} USD</span></span>
+    <span class="bc-cur"><span>${curLines(x.them, ' \u00b7 ')}</span><span>${curLines(x.me, ' \u00b7 ')}</span></span></button>`;
+}
+function tileBook(x) {
+  const b = x.b, [nt, cls] = netText(x), nm = esc(b.name);
+  return `<button class="tl" data-act="openBook" data-id="${b.id}" style="${bookGrad(b)}"><span class="tl-n">${nm}</span><span class="tl-k">${nt}</span><span class="tl-v">${cls !== 'z' ? usdStr(x.net) : '0'}<small>USD</small></span><span class="tl-s">Me ${usdStr(x.meU)} \u00b7 ${nm} ${usdStr(x.themU)}</span></button>`;
+}
+
+/* ---- one book ---- */
+PAGES.book = pg => {
+  const b = bookById(pg.id);
+  if (!b) return null;
+  const x = bookSums(b), [nt, cls] = netText(x), nm = esc(b.name);
+  const col = (name, sub, c, tot, lines) => `<div><div class="bk-n ${c}">${name}</div><div class="bk-s">${sub}</div>${lines.length ? `<div class="bk-tot">${usdStr(tot)}<small>USD</small></div><div class="bk-cap">Total in USD</div>` : ''}<div class="bk-cur">${lines.length ? lines.map(([v, k]) => `<span>${money(v, k)}<i>${esc(k)}</i></span>`).join('') : '<span class="none">Nothing</span>'}</div></div>`;
+  let h = navBar('', `<button class="nb-i" data-act="editBook" data-id="${b.id}" aria-label="Rename or delete this book">${ic('pencil', 20, 2)}</button>`);
+  h += bigTitle(`Me &amp; ${nm}`);
+  h += `<div class="bk"><div class="bk-c">${col(nm, 'gets back', 'o', x.themU, x.them)}${col('Me', 'get back', 'g', x.meU, x.me)}</div>
+    <div class="bk-net ${cls}"><span>${cls === 'z' ? nt : 'Net: ' + nt.toLowerCase()}</span>${cls !== 'z' ? `<span>${usdStr(x.net)} USD</span>` : ''}</div></div>`;
+  h += `<div class="lg-add"><button class="o" data-act="addDebt" data-id="${b.id}" data-dir="in">${ic('plus', 17, 2.8)}${nm} gave me</button><button class="g" data-act="addDebt" data-id="${b.id}" data-dir="out">${ic('plus', 17, 2.8)}I gave ${nm}</button></div>`;
+  const es = LDG().entries.filter(e => e.b === b.id).sort((a, z) => z.ts - a.ts || z.c - a.c);
+  const open = es.filter(e => left(e) > 0), done = es.filter(e => !(left(e) > 0)).sort((a, z) => (z.pd || 0) - (a.pd || 0));
+  if (!es.length) h += footNote(`Nothing written yet. Tap \u201cI gave ${nm}\u201d when you give ${nm} money or pay for them, and \u201c${nm} gave me\u201d when it\u2019s the other way round.`);
+  if (open.length) h += secHead('Not settled', '<span class="hint">Tap \u25cb when it comes back</span>') + `<div class="list">${open.map(e => debtRow(e, b)).join('')}</div>`;
+  if (done.length) h += secHead('Settled') + `<div class="list">${done.map(e => debtRow(e, b)).join('')}</div>`;
+  if (x.miss) h += footNote('Some currencies have no rate yet, so they are left out of the USD totals.');
+  return h + rateNote();
+};
+function rateNote() {
+  const q = S.settings.iqd;
+  return footNote(`USD totals use today\u2019s rates.${q && q.mid ? ` Dinar: 1 USD = ${rateFmt(q.mid)} IQD, market rate from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener">IQWealth (iraqsm.com)</a>.` : ''}`);
+}
+function debtRow(e, b) {
+  const out = e.dir === 'out', l = left(e), done = !(l > 0), nm = esc(b.name);
+  const c = done ? ['#AEAEB4', '#7C7C84'] : out ? ['#3DD068', '#1B9A45'] : ['#FF8A3D', '#EF5F0C'];
+  const d = new Date(e.ts), who = out ? `I gave ${nm}` : `${nm} gave me`;
+  const sub = done ? (out ? `Got it back on ${fDay(e.pd || e.ts)}` : `Gave it back on ${fDay(e.pd || e.ts)}`)
+    : e.paid ? `${who} \u00b7 ${money(e.paid, e.cur)} back, ${money(l, e.cur)} left` : who;
+  const u = e.cur === 'USD' ? null : toUsd(done ? e.amt : l, e.cur);
+  return `<div class="row dbt${done ? ' paid' : ''}"><button class="row-main" data-act="editDebt" data-id="${e.id}"><span class="dbg cc" style="--a:${c[0]};--b:${c[1]}"><b>${d.getDate()}</b><span>${MONTHS[d.getMonth()].toUpperCase()}</span></span>
+    <span class="row-b"><span class="row-t">${esc(e.note || (out ? 'Money I gave' : 'Money I got'))}</span><span class="row-s">${sub}</span></span>
+    <span class="row-a ${done ? '' : out ? 'pos' : 'neg'}">${money(done ? e.amt : l, e.cur)} ${esc(e.cur)}${u != null ? `<small>\u2248 ${usdStr(u)} USD</small>` : ''}</span></button>
+    <button class="stl${done ? ' done' : ''}" data-act="settle" data-id="${e.id}" aria-label="${done ? 'Settled. Tap to undo' : 'Mark as given back'}">${done ? ic('check', 16, 3) : ''}</button></div>`;
+}
+
+/* ---- sheets: a book, a debt, giving it back ---- */
+let bookFromDebt = false;
+function bookSheetHTML(b) {
+  return `${grab}<div class="snav"><button class="snav-l" data-act="close">Cancel</button><h2 class="snav-t">${b ? 'Edit book' : 'New book'}</h2><span class="snav-r"><button class="snav-a" data-act="saveBook"${b ? ` data-id="${b.id}"` : ''}>${b ? 'Save' : 'Add'}</button></span></div>
+    <div class="dbt-body"><p class="gl">Who is it with?</p><input id="bookName" class="field" type="text" maxlength="40" placeholder="A name, e.g. Ahmed" autocomplete="off" enterkeyhint="done" dir="auto" value="${b ? esc(b.name) : ''}">
+    <p class="fn">The book is called \u201cMe &amp; name\u201d.</p>${b ? `<button class="btn red mt2" data-act="delBook" data-id="${b.id}">${ic('trash', 18, 2)}Delete this book</button>` : ''}</div>`;
+}
+function openBookSheet(b, fromDebt = false) {
+  bookFromDebt = fromDebt;
+  openSheet(bookSheetHTML(b), { cls: 'lsh', kind: 'book' });
+  const i = $('#bookName');
+  if (i) {
+    i.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); saveBook(b ? b.id : null); } });
+    if (!b) setTimeout(() => { if (i.isConnected) i.focus(); }, 350);
+  }
+}
+function saveBook(id) {
+  const el = $('#bookName'), name = el ? el.value.trim().slice(0, 40) : '';
+  if (!name) { toast('Write a name first.'); return; }
+  const before = snapshot();
+  let b;
+  if (id) { b = bookById(id); if (!b) { closeSheet(); return; } b.name = name; }
+  else { b = { id: uid(), name, col: nextCol(), c: Date.now() }; LDG().books.push(b); }
+  persist();
+  closeSheet();
+  if (!id && bookFromDebt && debtState) { debtState.book = b.id; drawDebt(); refresh(); return; }
+  bookFromDebt = false;
+  refresh();
+  withUndo(id ? `Renamed to Me & ${name}` : `Added \u00b7 Me & ${name}`, before);
+}
+function deleteBook(id) {
+  const b = bookById(id);
+  if (!b) return;
+  const n = LDG().entries.filter(e => e.b === id).length;
+  confirmSheet({ title: `Delete \u201cMe &amp; ${esc(b.name)}\u201d?`, text: n ? `Its ${plural(n, 'entry', 'entries')} are deleted too.` : 'It has no entries.', ok: 'Delete', danger: true, onOk: () => {
+    const before = snapshot();
+    S.ledger.books = LDG().books.filter(x => x.id !== id);
+    S.ledger.entries = LDG().entries.filter(e => e.b !== id);
+    persist(); closeAll();
+    if (topPage() && topPage().page === 'book') ui.stack.pop();
+    render();
+    withUndo(`Deleted \u00b7 Me & ${b.name}`, before);
+  } });
+}
+let debtState = null;
+function openDebt(o = {}) {
+  const e = o.entry, books = LDG().books;
+  if (!books.length && !e) { openBookSheet(null); return; }
+  debtState = { id: e ? e.id : null, book: e ? e.b : (o.book || (books.length === 1 ? books[0].id : null)), dir: e ? e.dir : (o.dir === 'in' ? 'in' : 'out'),
+    cur: e ? e.cur : (uiPrefs.ledgerCur || S.settings.favorites[0] || S.settings.mainCurrency), pick: !o.book && !e };
+  const d = debtState;
+  const html = `<div class="dbt">${grab}<div class="snav"><button class="snav-l" data-act="close">Cancel</button><h2 class="snav-t" id="dbtTitle"></h2><span class="snav-r">${e ? `<button class="snav-a red" data-act="delDebt" data-id="${e.id}">Delete</button>` : ''}</span></div>
+    <div class="dbt-body">
+      ${d.pick ? '<p class="gl">Who</p><div class="chips dbt-ppl" id="dbtPpl"></div>' : ''}
+      <div class="seg dbt-dir" id="dbtDir"></div>
+      <div class="dbt-amt"><input id="dbtAmt" type="text" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Amount" value="${e ? amtString(e.amt, e.cur) : ''}"></div>
+      <div class="chips dbt-cur" id="dbtCur"></div>
+      <p class="add-sub" id="dbtFx"></p>
+      <div class="add-fields"><input id="dbtNote" class="field grow" type="text" maxlength="120" placeholder="What for? (optional)" autocomplete="off" enterkeyhint="done" dir="auto" value="${e ? esc(e.note) : ''}">
+        <label class="field when dbt-date"><input id="dbtDate" type="date" value="${isoDay(e ? e.ts : Date.now())}" max="${isoDay(Date.now())}" aria-label="Date"></label></div>
+      <button class="btn" id="dbtSave" data-act="saveDebt" disabled>Save</button>
+    </div></div>`;
+  openSheet(html, { cls: 'lsh', kind: 'debt', onClose: () => { if (debtState === d) debtState = null; } });
+  drawDebt();
+  const a = $('#dbtAmt');
+  if (a) { a.addEventListener('input', drawDebtFx); if (!e) setTimeout(() => { if (a.isConnected) a.focus(); }, 350); }
+}
+function isoDay(ts) { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function drawDebt() {
+  const d = debtState;
+  if (!d) return;
+  const b = d.book && bookById(d.book), nm = b ? esc(b.name) : '\u2026';
+  const t = $('#dbtTitle');
+  if (t) { t.textContent = d.dir === 'out' ? `I gave ${b ? b.name : '\u2026'}` : `${b ? b.name : '\u2026'} gave me`; t.className = 'snav-t ' + (d.dir === 'out' ? 'g' : 'o'); }
+  const ppl = $('#dbtPpl');
+  if (ppl) ppl.innerHTML = LDG().books.map(x => `<button class="chp${x.id === d.book ? ' on' : ''}" data-act="dbtBook" data-id="${x.id}">${esc(x.name)}</button>`).join('') + `<button class="chp" data-act="newBook" data-from="debt">${ic('plus', 14, 2.6)}New</button>`;
+  const dir = $('#dbtDir');
+  if (dir) dir.innerHTML = `<button data-act="dbtDir" data-v="in" class="o" aria-pressed="${d.dir === 'in'}">${nm} gave me</button><button data-act="dbtDir" data-v="out" class="g" aria-pressed="${d.dir === 'out'}">I gave ${nm}</button>`;
+  const favs = Array.from(new Set([d.cur].concat(S.settings.favorites))).slice(0, 5);
+  const cu = $('#dbtCur');
+  if (cu) cu.innerHTML = favs.map(c => `<button class="chp${c === d.cur ? ' on' : ''}" data-act="dbtCur" data-c="${c}">${c}</button>`).join('') + '<button class="chp" data-act="dbtMore">More</button>';
+  drawDebtFx();
+}
+function drawDebtFx() {
+  const d = debtState, el = $('#dbtFx');
+  if (!d || !el) return;
+  const cents = parseAmt(($('#dbtAmt') || {}).value);
+  const u = cents > 0 && d.cur !== 'USD' ? toUsd(cents, d.cur) : null;
+  el.innerHTML = cents > 0 && d.cur !== 'USD' ? (u == null ? `No ${esc(d.cur)} rate yet: it won\u2019t count in the USD totals.` : `\u2248 <b>${usdStr(u)} USD</b>${d.cur === 'IQD' ? ' at the market rate' : ''}`) : '';
+  const s = $('#dbtSave');
+  if (s) { s.disabled = !(cents > 0) || !d.book; s.textContent = !d.book ? 'Pick a person' : !(cents > 0) ? 'Type the amount' : 'Save'; }
+}
+function saveDebt() {
+  const d = debtState;
+  if (!d) return;
+  const cents = parseAmt($('#dbtAmt').value);
+  if (!(cents > 0) || !d.book) return;
+  const note = $('#dbtNote').value.trim().slice(0, 120), dv = $('#dbtDate').value;
+  let ts = dv ? noon(new Date(dv + 'T12:00:00').getTime()) : noon(Date.now());
+  if (!Number.isFinite(ts) || ts > noon(Date.now())) ts = noon(Date.now());
+  const before = snapshot();
+  let e;
+  if (d.id) {
+    e = entryById(d.id);
+    if (!e) { closeSheet(); return; }
+    Object.assign(e, { b: d.book, dir: d.dir, amt: cents, cur: d.cur, note, ts });
+    if (e.paid >= e.amt) { e.paid = e.amt; e.pd = e.pd || Date.now(); } else delete e.pd;
+  } else {
+    e = { id: uid(), b: d.book, dir: d.dir, amt: cents, cur: d.cur, note, ts, c: Date.now() };
+    LDG().entries.push(e);
+  }
+  uiPrefs.ledgerCur = d.cur; saveUiPrefs();
+  const b = bookById(d.book);
+  persist(); closeAll(); refresh();
+  withUndo(`${d.id ? 'Updated' : 'Saved'} \u00b7 ${d.dir === 'out' ? `I gave ${b.name}` : `${b.name} gave me`} ${money(cents, d.cur)} ${d.cur}`, before);
+}
+function deleteDebt(id) {
+  const e = entryById(id);
+  if (!e) return;
+  const before = snapshot();
+  S.ledger.entries = LDG().entries.filter(x => x.id !== id);
+  persist(); closeAll(); refresh();
+  withUndo(`Deleted \u00b7 ${money(e.amt, e.cur)} ${e.cur}`, before);
+}
+function openSettle(e) {
+  const b = bookById(e.b);
+  if (!b) return;
+  const out = e.dir === 'out', l = left(e), nm = esc(b.name);
+  if (!(l > 0)) {
+    confirmSheet({ title: 'Not settled after all?', text: `${money(e.amt, e.cur)} ${esc(e.cur)} goes back to \u201cNot settled\u201d.`, ok: 'Mark as not settled', onOk: () => {
+      const before = snapshot(); delete e.paid; delete e.pd; persist(); refresh(); withUndo('Marked as not settled', before);
+    } });
+    return;
+  }
+  const u = e.cur === 'USD' ? null : toUsd(l, e.cur);
+  openSheet(`${grab}<div class="sh-head"><h2>${out ? `Did ${nm} give it back?` : `Did you give it back to ${nm}?`}</h2><p>${esc(e.note || (out ? 'Money I gave' : 'Money I got'))} \u00b7 ${fDay(e.ts)}</p></div>
+    <div class="pb"><div class="k ${out ? 'g' : 'o'}">${out ? `I gave ${nm}` : `${nm} gave me`}</div><div class="v">${money(l, e.cur)}<small>${esc(e.cur)}</small></div>
+      <div class="s">${e.paid ? `${money(e.paid, e.cur)} ${esc(e.cur)} already back` : u != null ? `\u2248 ${usdStr(u)} USD` : ''}</div></div>
+    <div class="part" id="partBox" hidden><input id="partAmt" type="text" inputmode="decimal" placeholder="How much came back?" autocomplete="off" aria-label="Amount given back"><span>${esc(e.cur)}</span></div>
+    <div class="sh-acts"><button class="btn" data-act="settleAll" data-id="${e.id}">${ic('check', 18, 2.8)}Yes, all ${money(l, e.cur)} ${esc(e.cur)}</button>
+      <button class="btn sec" id="partBtn" data-act="settlePart" data-id="${e.id}">Only part of it</button>
+      <button class="btn plain" data-act="close">Not yet</button></div>`, { cls: 'lsh', kind: 'settle' });
+}
+function settleAll(id) {
+  const e = entryById(id);
+  if (!e) return;
+  const before = snapshot(), b = bookById(e.b);
+  e.paid = e.amt; e.pd = Date.now();
+  persist(); closeAll(); refresh();
+  withUndo(`Settled \u00b7 ${money(e.amt, e.cur)} ${e.cur}${b ? ` with ${b.name}` : ''}`, before);
+}
+function settlePart(id) {
+  const e = entryById(id), box = $('#partBox');
+  if (!e || !box) return;
+  if (box.hidden) {
+    box.hidden = false;
+    const btn = $('#partBtn'); if (btn) btn.textContent = 'Save this part';
+    const i = $('#partAmt'); if (i) i.focus();
+    return;
+  }
+  const v = parseAmt($('#partAmt').value), l = left(e);
+  if (!(v > 0)) { toast('Type how much came back.'); return; }
+  if (v >= l) { settleAll(id); return; }
+  const before = snapshot();
+  e.paid = (e.paid || 0) + v;
+  persist(); closeAll(); refresh();
+  withUndo(`${money(v, e.cur)} ${e.cur} back \u00b7 ${money(left(e), e.cur)} ${e.cur} left`, before);
+}
+function openLedgerSummary() {
+  const me = {}, them = {};
+  for (const e of LDG().entries) { const l = left(e); if (!(l > 0)) continue; const o = e.dir === 'out' ? me : them; o[e.cur] = (o[e.cur] || 0) + l; }
+  const t = ledgerAll();
+  const rows = (o, cls) => Object.keys(o).sort(curOrder).map(c => { const u = c === 'USD' ? null : toUsd(o[c], c); return `<div class="row"><span class="cb">${esc(c)}</span><span class="row-b"><span class="row-t ${cls}">${money(o[c], c)} ${esc(c)}</span></span><span class="row-v">${u != null ? `\u2248 ${usdStr(u)} USD` : ''}</span></div>`; }).join('')
+    || '<div class="row"><span class="row-b"><span class="row-t mut">Nothing</span></span></div>';
+  openSheet(`${grab}<div class="sh-head"><h2>My ledger</h2><p>${plural(t.n, 'book')} \u00b7 totals in US dollars</p></div>
+    <p class="gl">To get back \u00b7 ${usdStr(t.getU)} USD</p><div class="list">${rows(me, 'pos')}</div>
+    <p class="gl">To give back \u00b7 ${usdStr(t.giveU)} USD</p><div class="list">${rows(them, 'neg')}</div>${rateNote()}
+    <div class="sh-acts"><button class="btn plain" data-act="close">Close</button></div>`, { cls: 'lsh', kind: 'lsum' });
+}
+function openIqdInfo() { openSheet(iqdInfoHTML(), { cls: 'lsh', kind: 'iqd' }); }
+function iqdInfoHTML() {
+  const q = S.settings.iqd, m = iqdRate();
+  return `${grab}<div class="sh-head"><h2>Dinar rate</h2><p>IQD always goes through the US dollar.</p></div>
+    <div class="pb"><div class="k">${q && q.mid ? 'Market rate, Baghdad' : 'Dinar rate'}</div><div class="v">${m ? rateFmt(m) : '\u2013'}<small>IQD</small></div>
+      <div class="s">${q && q.mid ? `for 1 USD${q.pub ? ` \u00b7 published ${fDay(q.pub)}` : ''}` : 'Not loaded yet'}</div></div>
+    <p class="fn">${q && q.mid ? `Data from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener">IQWealth (iraqsm.com)</a>, checked ${ago(q.at)}.${q.off ? ` Official rate: ${nfmt(q.off)}.` : ''}` : 'The app gets the market rate from IQWealth (iraqsm.com) when you are online.'} Used in the Ledger and for expenses paid in cash.</p>
+    <p class="gl">Iraqi card</p><div class="list"><div class="row"><span class="row-b"><span class="row-t">1 USD on the Iraqi card</span><span class="row-s">For expenses saved with \u201cIraqi card\u201d</span></span><input id="cardRate" class="field rate-in" type="text" inputmode="decimal" value="${S.settings.cardRate}" aria-label="IQD for 1 USD on the Iraqi card"><span class="row-v">IQD</span></div></div>
+    <div class="sh-acts"><button class="btn" data-act="saveCardRate">Save</button><button class="btn sec" data-act="iqdRefresh">${ic('refresh', 17, 2.4)}Check the market rate now</button></div>`;
+}
+function redrawIqd() { const t = topSheet(); if (t && t.kind === 'iqd' && !(document.activeElement && document.activeElement.id === 'cardRate')) t.el.innerHTML = iqdInfoHTML(); }
+function openLookPicker() {
+  openSheet(`${grab}<div class="sh-head"><h2>Books look</h2><p>How your books show in the Ledger.</p></div><div class="list">${LEDGER_LOOKS.map(([k, n, d]) => `<button class="row set" data-act="setLedgerLook" data-v="${k}"><span class="row-b"><span class="row-t">${n}</span><span class="row-s">${d}</span></span>${S.settings.ledgerLook === k ? `<span class="okk">${ic('check', 18, 2.8)}</span>` : ''}</button>`).join('')}</div>
+    <div class="sh-acts"><button class="btn plain" data-act="close">Close</button></div>`, { cls: 'lsh', kind: 'llook' });
+}
+PAGES.ledgerColor = () => {
+  const lc = S.settings.ledgerColor;
+  return navBar('') + bigTitle('Ledger card color') + `<div class="mcw">${ledgerCardHTML()}</div>
+    <div class="ccg">${LEDGER_COLORS.map(([k, n]) => `<button class="ccc" data-act="setLedgerColor" data-c="${k}" aria-pressed="${lc === k}"><span class="mini ${k === 'black' ? 'k-ink' : 'k-' + k}"><span class="holo"></span><span class="mini-lo">my<br>ledger</span></span>
+      <span class="ccn"><span>${n}</span>${lc === k ? `<span class="ck">${ic('check', 17, 2.8)}</span>` : ''}</span></button>`).join('')}</div>` + footNote('Changes the Ledger card on Home.');
+};
+/* ---- themes: pick one, remove the ones you don't want ---- */
+function themeChips() {
+  const st = S.settings, hid = st.hiddenLooks || [];
+  return `<div class="thr">${LOOKS.filter(l => !hid.includes(l[0]) || l[0] === st.look).map(([k, n, g]) => `<button class="thc" data-act="look" data-v="${k}" aria-pressed="${st.look === k}"><i style="background:${g}"></i><span>${n}</span></button>`).join('')}
+    <button class="thc mng" data-act="themes" aria-label="Manage themes"><i>${ic('pencil', 18, 2.2)}</i><span>Manage</span></button></div>`;
+}
+function themesHTML() {
+  const st = S.settings, hid = st.hiddenLooks || [];
+  const row = ([k, n, g]) => `<div class="row"><span class="thsw" style="background:${g}"></span><span class="row-b"><span class="row-t">${n}</span>${st.look === k ? '<span class="row-s">In use</span>' : ''}</span>${k === 'classic' || st.look === k ? '' : hid.includes(k) ? `<button class="pill" data-act="lookShow" data-v="${k}">Add back</button>` : `<button class="pill red" data-act="lookHide" data-v="${k}">Remove</button>`}</div>`;
+  return `${grab}<div class="sh-head"><h2>Themes</h2><p>Remove the ones you don\u2019t want. You can add them back here any time.</p></div>
+    <div class="list">${LOOKS.filter(l => !hid.includes(l[0])).map(row).join('')}</div>${hid.length ? `<p class="gl">Removed</p><div class="list">${LOOKS.filter(l => hid.includes(l[0])).map(row).join('')}</div>` : ''}
+    <div class="sh-acts"><button class="btn" data-act="close">Done</button></div>`;
+}
+function redrawThemes() { const t = topSheet(); if (t && t.kind === 'themes') t.el.innerHTML = themesHTML(); refresh(); }
+
+const LEDGER_A = {
+  ledgerSwap() { ui.ledger = !ui.ledger; render(); },
+  ledgerCard() { openLedgerSummary(); },
+  newBook(el) { openBookSheet(null, !!(el && el.dataset.from === 'debt')); },
+  editBook(el) { const b = bookById(el.dataset.id); if (b) openBookSheet(b); },
+  saveBook(el) { saveBook(el.dataset.id || null); },
+  delBook(el) { deleteBook(el.dataset.id); },
+  openBook(el) { go('book', { id: el.dataset.id }); },
+  addDebt(el) { openDebt({ book: el.dataset.id, dir: el.dataset.dir }); },
+  editDebt(el) { const e = entryById(el.dataset.id); if (e) openDebt({ entry: e }); },
+  saveDebt() { saveDebt(); },
+  delDebt(el) { deleteDebt(el.dataset.id); },
+  dbtBook(el) { if (debtState) { debtState.book = el.dataset.id; drawDebt(); } },
+  dbtDir(el) { if (debtState) { debtState.dir = el.dataset.v === 'in' ? 'in' : 'out'; drawDebt(); } },
+  dbtCur(el) { if (debtState) { debtState.cur = el.dataset.c; drawDebt(); } },
+  dbtMore() { if (debtState) openCurrency(debtState.cur, c => { if (debtState) { debtState.cur = c; drawDebt(); } }, { title: 'Currency' }); },
+  settle(el) { const e = entryById(el.dataset.id); if (e) openSettle(e); },
+  settleAll(el) { settleAll(el.dataset.id); },
+  settlePart(el) { settlePart(el.dataset.id); },
+  ledgerOpen(el) { S.settings.ledgerOpen = el.dataset.v === 'swipe' ? 'swipe' : 'behind'; write(); refresh(); toast(S.settings.ledgerOpen === 'swipe' ? 'Swipe your spending card to reach the Ledger.' : 'Tap the card behind your spending card to open the Ledger.'); },
+  ledgerLookPick() { openLookPicker(); },
+  setLedgerLook(el) { S.settings.ledgerLook = el.dataset.v; write(); closeSheet(); refresh(); toast(`Books look: ${(LEDGER_LOOKS.find(l => l[0] === el.dataset.v) || ['', ''])[1]}`); },
+  ledgerColor() { go('ledgerColor'); },
+  setLedgerColor(el) { S.settings.ledgerColor = el.dataset.c; write(); refresh(); },
+  iqdInfo() { openIqdInfo(); refreshIqd().then(() => { redrawIqd(); refresh(); }).catch(() => {}); },
+  iqdRefresh() { refreshIqd(true).then(() => { redrawIqd(); refresh(); toast('Dinar rate updated.'); }).catch(() => toast('Can\u2019t reach the rate right now. The last one is kept.')); },
+  saveCardRate() {
+    const v = +String(($('#cardRate') || {}).value || '').replace(/[^\d.]/g, '');
+    if (!(v >= 100 && v <= 100000)) { toast('Type the IQD you pay for 1 USD, e.g. 1560.'); return; }
+    S.settings.cardRate = Math.round(v * 100) / 100; persist(); closeSheet(); refresh(); toast(`Iraqi card: 1 USD = ${nfmt(S.settings.cardRate)} IQD`);
+  },
+  themes() { openSheet(themesHTML(), { cls: 'lsh', kind: 'themes' }); },
+  lookHide(el) { const h = S.settings.hiddenLooks || (S.settings.hiddenLooks = []); if (!h.includes(el.dataset.v)) h.push(el.dataset.v); write(); redrawThemes(); },
+  lookShow(el) { S.settings.hiddenLooks = (S.settings.hiddenLooks || []).filter(k => k !== el.dataset.v); write(); redrawThemes(); }
+};
+
 /* ---------------- first run & install screens ---------------- */
 const appIcon = (size = 96) => `<span class="appi" style="width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.225)}px;font-size:${(size * 0.175).toFixed(1)}px"><span>my</span><span>spending</span></span>`;
 function viewOnboarding() {
@@ -3141,6 +3761,8 @@ const A = {
   },
   add() {
     const pg = topPage(), c = cur();
+    if (pg && pg.page === 'book') { openDebt({ book: pg.id }); return; }
+    if (!pg && ui.tab === 'home' && ui.ledger) { openDebt({}); return; }
     openAdd(null, c, { cat: pg && pg.page === 'category' && pg.pid === c.id ? pg.cat : null });
   },
   toastAction() { const fn = toastFn; hideToast(); if (fn) fn(); },
@@ -3204,7 +3826,7 @@ const A = {
     }
     closeSheet(); updateAdd();
   },
-  saveItem() { saveItem(); },
+  saveItem(el) { saveItem(el && el.dataset.m); },
   delItem() {
     const a = addState;
     if (!a || !a.editId) return;
@@ -3402,12 +4024,14 @@ const A = {
   appear(el) { S.settings.appearance = el.dataset.v; persist(); refresh(); },
   // Lime theme: the app icon's colors; it also turns on the Lime card and the Lime opening animation
   look(el) {
-    const lime = el.dataset.v === 'lime';
-    if ((S.settings.look === 'lime') === lime) return;
-    S.settings.look = lime ? 'lime' : 'classic';
-    if (lime) { S.settings.cardColor = 'lime'; S.settings.intro = 'lime'; }
+    const k = el.dataset.v, lk = LOOKS.find(l => l[0] === k);
+    if (!lk || S.settings.look === k) return;
+    S.settings.look = k;
+    if (lk[3]) S.settings.cardColor = lk[3];
+    if (k === 'lime') S.settings.intro = 'lime';
     persist(); refresh();
-    toast(lime ? 'Lime theme on, with the Lime card and opening animation.' : 'Classic theme on.');
+    const card = (CARD_COLORS.find(c => c[0] === lk[3]) || ['', ''])[1];
+    toast(k === 'lime' ? 'Lime theme on, with the Lime card and opening animation.' : k === 'classic' ? 'Classic theme on.' : k === 'midnight' ? 'Midnight theme on: always dark, with the Emerald card.' : `${lk[1]} theme on, with the ${card} card.`);
   },
   categories() { go('categories'); },
   mainCur() { openCurrency(mainCur(), setMainCurrency, { title: 'Main currency' }); },
@@ -3510,6 +4134,8 @@ const A = {
   browserOk() { uiPrefs.browserOk = true; saveUiPrefs(); render(); }
 };
 
+Object.assign(A, LEDGER_A);
+
 /* ---------------- events ---------------- */
 // an app, not a web page: no pinch-zoom (iOS gesture events, two-finger moves) and no double-tap zoom (CSS)
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
@@ -3599,6 +4225,7 @@ document.addEventListener('visibilitychange', () => {
   if (sod(Date.now()) !== shownDay && !stack.length) { shownDay = sod(Date.now()); refresh(); }
   ghPull();
   if (S.periods.length && S.settings.rateAuto) refreshRates().catch(() => {});
+  if (S.periods.length) refreshIqd().catch(() => {});
   if (swReg) swReg.update().catch(() => {});
 });
 window.addEventListener('online', () => { if (S) ghPull(); });
@@ -4072,6 +4699,7 @@ function boot() {
   if (S.periods.length) {
     askPersistent();
     if (S.settings.rateAuto) refreshRates().catch(() => {});
+    refreshIqd().then(() => { if (ui.ledger || (topPage() && topPage().page === 'book')) refresh(); }).catch(() => {});
     if (ghConnected() && S.settings.gh.auto) setTimeout(ghPull, 800);
   }
   registerSW();
@@ -4081,7 +4709,7 @@ function boot() {
 // for automated tests only
 window.__ms = {
   get state() { return S; }, set state(v) { S = normalize(v); shadow = signatures(S); write(); render(); },
-  render, refresh, version: VERSION, A, go, openAdd, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
+  render, refresh, version: VERSION, A, go, openAdd, mergeStates, syncSig, refreshIqd, fxFor, normalize, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
   get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, latestInfo, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, mergeStates, persistNow() { persist(); refresh(); }
 };
 boot();
