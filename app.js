@@ -4,9 +4,9 @@
 (() => {
 'use strict';
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const RELEASED = '2026-12-18';   // the day this version was made (filled in by the build)
-const NOTES = 'New: My Ledger. A book for each person: what you gave each other, in any currency, with totals in USD. Open it from the card behind your spending card, or by swiping it (Settings > Ledger).|New expenses keep their value in USD and IQD from the day you add them. Save with Paid cash (market rate) or Iraqi card (1,560 IQD per USD; change it in Settings > Ledger > Dinar rate).|Details shows the totals of the period in your currency, in USD and in IQD.|Home shows Today, Yesterday and Recent.|10 new themes in Settings > Theme. Remove the ones you do not want with Manage.';   // what is new in this version, one line per |
+const NOTES = 'My Ledger card shows one number: green when you will get back, red when you will give back.|Each person page has a new card. Pick its style in Settings > My Ledger > Person card: Card, Table or Big total.|Settings: Theme opens its own page, and the sections are now My Spending and My Ledger. The Lime theme keeps the Classic background.|Two new card colors, Burgundy and Champagne, and two new opening animations, Shine and Bounce.|Switch animations between your cards (Settings > My Ledger), a loading circle when checking the dinar rate, and no card edge in Swipe mode.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -137,16 +137,17 @@ const PAL = [
   ['#4FD6C5', '#16A394'], ['#B07A50', '#7E5130'], ['#B5E655', '#6FAF1A'], ['#AEAEB4', '#7C7C84']
 ];
 const CARD_COLORS = [['sapphire', 'Sapphire'], ['emerald', 'Emerald'], ['titanium', 'Titanium'], ['pearl', 'Pearl'],
-  ['rose', 'Rose gold'], ['ruby', 'Ruby'], ['orange', 'Orange'], ['amethyst', 'Amethyst'], ['gold', 'Gold'], ['lime', 'Lime']];
+  ['rose', 'Rose gold'], ['ruby', 'Ruby'], ['orange', 'Orange'], ['amethyst', 'Amethyst'], ['gold', 'Gold'], ['lime', 'Lime'], ['burgundy', 'Burgundy'], ['champagne', 'Champagne']];
 // solid colors used for each card in charts and the PDF banner
 const CARD_HEX = { sapphire: ['#5B7BEA', '#2C44B0', '#111B57'], emerald: ['#36B08D', '#157159', '#093A2E'], titanium: ['#50505A', '#28282D', '#111113'],
   pearl: ['#FFFFFF', '#E4F2F8', '#F0EDF9'], rose: ['#FBE2DC', '#DDA9A0', '#B27C74'], ruby: ['#E2506A', '#A31E36', '#4E0915'], orange: ['#FFB061', '#F26A00', '#8A3300'],
-  amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'], lime: ['#E4FF6B', '#B6F23A', '#86D21F'] };
-const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold' || c === 'lime';
+  amethyst: ['#A77BF3', '#6A3FC9', '#2C1260'], gold: ['#FFF1C1', '#E6BE5A', '#A87A1F'], lime: ['#E4FF6B', '#B6F23A', '#86D21F'],
+  burgundy: ['#B5465F', '#6E1630', '#2E0612'], champagne: ['#FFF9EE', '#EAD7B1', '#B99A63'] };
+const lightCard = c => c === 'pearl' || c === 'rose' || c === 'gold' || c === 'lime' || c === 'champagne';
 // themes: [id, name, swatch, the card color it comes with, background in light mode]
 const LOOKS = [
   ['classic', 'Classic', 'linear-gradient(160deg,#5B7BEA,#2C44B0)', '', '#F2F2F7'],
-  ['lime', 'Lime', 'linear-gradient(160deg,#E4FF6B,#B6F23A 50%,#86D21F)', 'lime', '#F1F5E8'],
+  ['lime', 'Lime', 'linear-gradient(160deg,#E4FF6B,#B6F23A 50%,#86D21F)', 'lime', '#F2F2F7'],
   ['ocean', 'Ocean', 'linear-gradient(160deg,#8FE9FF,#2EC4FF 50%,#0A6FB0)', 'sapphire', '#EAF3F8'],
   ['sunset', 'Sunset', 'linear-gradient(160deg,#FFC58F,#FF8A4C 50%,#F2512B)', 'orange', '#FBF1EA'],
   ['royal', 'Royal', 'linear-gradient(160deg,#E0CCFF,#B98AFF 50%,#8A4FE8)', 'amethyst', '#F3EFFA'],
@@ -323,7 +324,7 @@ const defSettings = () => ({
   cardColor: 'sapphire', appearance: 'auto', look: 'classic', hideCats: false, intro: 'writing', introSec: 1.5,
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
-  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqd: null,
+  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqd: null, personCard: 'card', swapAnim: 'rise',
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
@@ -359,9 +360,11 @@ function normSettings(st) {
   if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
   if (st.ledgerColor === 'black' || CARD_COLORS.some(c => c[0] === st.ledgerColor)) d.ledgerColor = st.ledgerColor;
   if (num(st.cardRate) >= 100 && num(st.cardRate) <= 100000) d.cardRate = +st.cardRate;
+  if (['table', 'big'].includes(st.personCard)) d.personCard = st.personCard;
+  if (['slide', 'flip', 'fade', 'off'].includes(st.swapAnim)) d.swapAnim = st.swapAnim;
   if (st.iqd && num(st.iqd.mid) > 0) d.iqd = { mid: +st.iqd.mid, buy: num(st.iqd.buy), sell: num(st.iqd.sell), pub: num(st.iqd.pub), off: num(st.iqd.off), at: num(st.iqd.at), src: String(st.iqd.src || '').slice(0, 40) };
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
-  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'off'].includes(st.intro)) d.intro = st.intro;
+  if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'shine', 'bounce', 'off'].includes(st.intro)) d.intro = st.intro;
   if (num(st.introSec) >= 1 && num(st.introSec) <= 5) d.introSec = Math.round(num(st.introSec) * 2) / 2;
   d.hideCats = !!st.hideCats;
   if (okCode(st.mainCurrency)) d.mainCurrency = st.mainCurrency;
@@ -1761,19 +1764,20 @@ TABS.settings = () => {
   let kb = 0;
   try { kb = Math.max(1, Math.round((localStorage.getItem(KEY) || '').length / 1024)); } catch (e) { kb = 0; }
   return largeHeader('Settings') +
-    groupLabel('Look') + `<div class="list">
-      <div class="row set">${setIcon('sliders', 'linear-gradient(160deg,#D9FF5A,#86D21F)')}<span class="row-b"><span class="row-t">Theme</span><span class="row-s">${esc((LOOKS.find(l => l[0] === st.look) || LOOKS[0])[1])} \u00b7 each comes with its card color</span></span></div>
-      ${themeChips()}
+    brandLabel('spending') + `<div class="list">
+      ${r('themes', 'sliders', 'linear-gradient(160deg,#D9FF5A,#86D21F)', 'Theme', esc(nameOf(LOOKS, st.look)))}
       ${r('cardColor', 'palette', '#007AFF', 'Card color', esc(cc[1]), `<span class="swatch k-${cc[0]}"></span>`)}
       <div class="row set">${setIcon('moon', '#5856D6')}<span class="row-b"><span class="row-t">Appearance</span></span></div>
       <div class="seg in-list">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-act="appear" data-v="${k}" aria-pressed="${st.appearance === k}">${l}</button>`).join('')}</div>
       ${r('splashPick', 'sparkles', '#AF52DE', 'Opening animation', introLabel())}</div>` +
-    groupLabel('Ledger') + `<div class="list">
+    brandLabel('ledger') + `<div class="list">
       <div class="row set">${setIcon('swap', 'linear-gradient(160deg,#2A3517,#0B1005)')}<span class="row-b"><span class="row-t">Open the Ledger</span><span class="row-s">From your spending card to your books</span></span></div>
       <div class="seg in-list">${[['behind', 'Card behind'], ['swipe', 'Swipe']].map(([k, l]) => `<button data-act="ledgerOpen" data-v="${k}" aria-pressed="${st.ledgerOpen === k}">${l}</button>`).join('')}</div>
       ${r('ledgerLookPick', 'book', '#FF9500', 'Books look', esc((LEDGER_LOOKS.find(l => l[0] === st.ledgerLook) || LEDGER_LOOKS[0])[1]))}
+      ${r('personCardPick', 'card', '#FF2D55', 'Person card', esc(nameOf(PERSON_CARDS, st.personCard)))}
+      ${r('swapAnimPick', 'sparkles', '#AF52DE', 'Switch animation', esc(nameOf(SWAP_ANIMS, st.swapAnim)))}
       ${r('ledgerColor', 'palette', '#3A3A3C', 'Ledger card color', esc((LEDGER_COLORS.find(c => c[0] === st.ledgerColor) || LEDGER_COLORS[0])[1]), `<span class="swatch ${st.ledgerColor === 'black' ? 'k-ink' : 'k-' + st.ledgerColor}"></span>`)}
-      ${r('iqdInfo', 'globe', '#0A84FF', 'Dinar rate', iqdRate() ? `${iqdMarket() ? 'Market' : 'Yours'} \u00b7 ${rateFmt(iqdRate())}` : 'Not loaded')}</div>` +
+      ${r('iqdInfo', 'globe', '#0A84FF', 'Dinar rate', iqdRate() ? `${iqdKind()} \u00b7 ${rateFmt(iqdRate())}` : 'Not loaded')}</div>` +
     groupLabel('Money') + `<div class="list">
       ${r('categories', 'tagI', '#FF9500', 'Categories', String(S.categories.length))}
       ${r('mainCur', 'coins', '#34C759', 'Main currency', esc(st.mainCurrency))}
@@ -3141,10 +3145,10 @@ const CUR_NAMES = { EGP: 'Egyptian pound', USD: 'US dollar', IQD: 'Iraqi dinar',
 
 /* ---- the dinar's market rate (IQWealth, iraqsm.com: free with credit, 60 minutes late) ---- */
 const IQD_SOURCES = [
-  { url: 'https://iraqsm.com/data/fx.json', parse: j => j && j.parallel ? { buy: +j.parallel.buy, sell: +j.parallel.sell, pub: Date.parse(j.parallel.publishedAt) || 0, off: j.official ? num(j.official.cbi) : 0 } : null },
-  // a copy made every few hours by this app's GitHub repository, for phones that can't read the site directly
-  { url: 'https://raw.githubusercontent.com/myspending/my-spending/rates/iqd.json', parse: j => j && j.buy ? { buy: +j.buy, sell: +j.sell, pub: num(j.pub), off: num(j.off) } : null }
+  { url: 'https://iraqsm.com/data/fx.json', parse: j => j && j.parallel ? { buy: +j.parallel.buy, sell: +j.parallel.sell, pub: Date.parse(j.parallel.publishedAt) || 0, off: j.official ? num(j.official.cbi) : 0 } : null }
 ];
+// where the dinar rate in use comes from: the market (IQWealth), your own rate, or the online rates
+function iqdKind() { if (iqdMarket()) return 'Market'; const r = getRate('USD', 'IQD'); return r && r.kind === 'manual' ? 'Yours' : 'Online'; }
 let iqdJob = null;
 function refreshIqd(force = false) {
   const q = S.settings.iqd;
@@ -3252,23 +3256,31 @@ function ledgerAll() {
   for (const b of LDG().books) { const s = bookSums(b); getU += s.meU; giveU += s.themU; }
   return { getU, giveU, n: LDG().books.length };
 }
-function netText(x) { return x.net >= 0.005 ? ['You get back', 'g'] : x.net <= -0.005 ? ['You give back', 'o'] : [x.me.length + x.them.length ? 'Even' : 'All settled', 'z']; }
+function netText(x) { return x.net >= 0.005 ? ['You will get back', 'g'] : x.net <= -0.005 ? ['You will give back', 'r'] : [x.me.length + x.them.length ? 'All even' : 'All settled', 'z']; }
+const nameOf = (list, k) => (list.find(l => l[0] === k) || list[0])[1];
+const brandLabel = w => `<p class="gl brand"><b>my</b>${w}</p>`;
+const PERSON_CARDS = [['card', 'Card', 'A colored card with both sides and the net'], ['table', 'Table', 'Each currency in its own row'], ['big', 'Big total', 'The net first, in big numbers']];
+const SWAP_ANIMS = [['rise', 'Rise', 'The card behind comes to the front'], ['slide', 'Slide', 'The new card slides in from the side'], ['flip', 'Flip', 'The new card flips down into place'], ['fade', 'Fade', 'A soft fade'], ['off', 'Off', 'No animation']];
 const curLines = (lines, sep = '<br>') => lines.length ? lines.map(([c, k]) => `${money(c, k)} <i>${esc(k)}</i>`).join(sep) : '<span class="none">Nothing</span>';
 
 /* ---- the Ledger card on Home (behind the spending card, or one swipe away) ---- */
 const ledgerCls = (col = S.settings.ledgerColor) => (col === 'black' ? 'k-ink' : `k-${col}`) + (lightCard(col) ? ' lt-card' : '');
+function ledgerNet() {
+  const t = ledgerAll(), net = t.getU - t.giveU;
+  return { t, net, cls: net >= 0.005 ? 'g' : net <= -0.005 ? 'r' : 'z', label: net >= 0.005 ? 'You will get back' : net <= -0.005 ? 'You will give back' : 'All even' };
+}
+// one number: what all your books add up to
 function ledgerCardHTML(opts = {}) {
-  const t = ledgerAll(), tag = opts.act ? 'button' : 'div';
-  return `<${tag} class="mc lgc ${ledgerCls(opts.color)}"${opts.act ? ` data-act="${opts.act}"` : ''} aria-label="My ledger. To get back ${usdStr(t.getU)} US dollars. To give back ${usdStr(t.giveU)} US dollars."><span class="holo"></span>
+  const { t, net, cls, label } = ledgerNet(), tag = opts.act ? 'button' : 'div';
+  return `<${tag} class="mc lgc ${ledgerCls(opts.color)}"${opts.act ? ` data-act="${opts.act}"` : ''} aria-label="My ledger. ${label} ${usdStr(net)} US dollars."><span class="holo"></span>
     <span class="mc-lo lg-lo"><b>my</b><br>ledger</span><span class="mc-cp">${plural(t.n, 'book')}</span>
-    <span class="lg2 l"><span class="k">To get back</span><span class="v">${usdStr(t.getU)}<small>USD</small></span></span>
-    <span class="lg2 r"><span class="k">To give back</span><span class="v">${usdStr(t.giveU)}<small>USD</small></span></span>
-    <span class="lg2f">All totals in US dollars</span></${tag}>`;
+    <span class="lg1 ${cls}"><span class="k">${label}</span><span class="v">${usdStr(net)}<small>USD</small></span></span>
+    <span class="lg2f">All your books together, in US dollars</span></${tag}>`;
 }
 function peekHTML(which, p, st) {
   if (which === 'ledger') {
-    const t = ledgerAll();
-    return `<button class="pk ${ledgerCls()}" data-act="ledgerSwap" aria-label="Open my ledger"><span class="pk-in"><span class="pk-lo"><b>my</b>ledger</span><span class="pk-r"><small>to get back</small>${usdStr(t.getU)} USD</span></span></button>`;
+    const { net, label } = ledgerNet();
+    return `<button class="pk ${ledgerCls()}" data-act="ledgerSwap" aria-label="Open my ledger"><span class="pk-in"><span class="pk-lo"><b>my</b>ledger</span><span class="pk-r"><small>${label.toLowerCase()}</small>${usdStr(net)} USD</span></span></button>`;
   }
   const c = S.settings.cardColor;
   return `<button class="pk k-${c}${lightCard(c) ? ' lt-card' : ''}" data-act="ledgerSwap" aria-label="Back to my spending"><span class="pk-in"><span class="pk-lo"><b>my</b>spending</span><span class="pk-r"><small>total spent</small>${money(st.total, p.currency)} ${esc(p.currency)}</span></span></button>`;
@@ -3281,26 +3293,46 @@ function homeCards(p, st, onLedger) {
   }
   return `<div class="mcw wst">${onLedger ? peekHTML('spend', p, st) + ledgerCardHTML({ act: 'ledgerCard' }) : peekHTML('ledger', p, st) + spend}</div>`;
 }
-let pagerT = null;
+let pagerT = null, swapFx = false;
 // after each render: put the swipe pager on the card that is showing, and switch when a swipe ends on the other one
 function ledgerAfter() {
   const pg = document.getElementById('pager');
-  if (!pg) return;
-  pg.scrollLeft = ui.ledger ? pg.scrollWidth : 0;
-  pg.addEventListener('scroll', () => {
-    clearTimeout(pagerT);
-    pagerT = setTimeout(() => {
-      const max = pg.scrollWidth - pg.clientWidth;
-      if (max <= 0 || !pg.isConnected) return;
-      const on = pg.scrollLeft > max / 2;
-      if (on !== !!ui.ledger) { ui.ledger = on; render(); }
-    }, 140);
-  }, { passive: true });
+  if (pg) {
+    pg.scrollLeft = ui.ledger ? pg.scrollWidth : 0;
+    pg.addEventListener('scroll', () => {
+      clearTimeout(pagerT);
+      pagerT = setTimeout(() => {
+        const max = pg.scrollWidth - pg.clientWidth;
+        if (max <= 0 || !pg.isConnected) return;
+        const on = pg.scrollLeft > max / 2;
+        if (on !== !!ui.ledger) { ui.ledger = on; swapFx = true; render(); }
+      }, 140);
+    }, { passive: true });
+  }
+  if (swapFx) { swapFx = false; playSwap(); }
+}
+// the move between the spending card and the Ledger (Settings > My Ledger > Switch animation)
+function playSwap() {
+  const k = S.settings.swapAnim;
+  if (k === 'off' || reduceMotion() || !document.body.animate) return;
+  const ease = 'cubic-bezier(.2,.8,.2,1)';
+  const front = $('#view .h-card .wst > .mc'), pk = $('#view .h-card .wst > .pk');
+  if (front) {
+    const kf = k === 'slide' ? [{ transform: 'translateX(70px)', opacity: 0 }, { transform: 'none', opacity: 1 }]
+      : k === 'flip' ? [{ transform: 'perspective(900px) rotateX(72deg)', transformOrigin: '50% 0', opacity: 0 }, { transform: 'perspective(900px) rotateX(0deg)', transformOrigin: '50% 0', opacity: 1 }]
+      : k === 'fade' ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ transform: 'translateY(-46px) scale(.93)', opacity: .55 }, { transform: 'none', opacity: 1 }];
+    front.animate(kf, { duration: k === 'flip' ? 540 : 440, easing: ease });
+    if (pk) pk.animate(k === 'rise' ? [{ transform: 'translateY(46px) scale(1.04)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 90, easing: ease, fill: 'backwards' });
+  }
+  $$('#view .hgrid > :not(.h-card)').forEach((n, i) => n.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 90 + i * 45, easing: ease, fill: 'backwards' }));
+  const h = $('#view header.lt');
+  if (h) h.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
 }
 function rateLine() {
   const q = S.settings.iqd, m = iqdRate(), mc = S.settings.mainCurrency;
   const parts = [];
-  if (m) parts.push(`<b>1 USD = ${rateFmt(m)} IQD</b>${q && q.mid ? ' market' : ''}`);
+  if (m) parts.push(`<b>1 USD = ${rateFmt(m)} IQD</b> ${iqdKind().toLowerCase()}`);
   if (mc !== 'USD' && mc !== 'IQD') { const r = perUsd(mc); if (r) parts.push(`${rateStr(r)} ${esc(mc)}`); }
   return `<button class="lg-rate" data-act="iqdInfo">${ic('globe', 15, 2)}<span>${parts.join(' \u00b7 ') || 'No dinar rate yet'}</span><span class="src">${q && q.mid ? 'IQWealth' : 'Rates'}</span></button>`;
 }
@@ -3322,12 +3354,14 @@ function booksHTML(books) {
   return walletBooks(books);
 }
 function walletBooks(books) {
-  const s = 54, H = 236, n = books.length;
+  const s = 54, n = books.length;
+  const lines = Math.max(1, books[0].me.length, books[0].them.length), H = 168 + 18 * lines;
   const cards = books.map((x, i) => {
     const b = x.b, [nt, cls] = netText(x), nm = esc(b.name);
-    if (i === 0) return `<button class="cs pa" data-act="openBook" data-id="${b.id}" style="top:0;height:${H}px;z-index:100;${bookGrad(b)}"><span class="pa-h"><span class="pa-t">Me &amp; ${nm}</span><span class="pa-net">${nt}${cls !== 'z' ? ` ${usdStr(x.net)} USD` : ''}</span></span>
-      <span class="pa-c"><span class="pa-p"><span class="pa-n">${nm}</span><span class="pa-s">gets back</span><span class="pa-v">${usdStr(x.themU)}<small>USD</small></span><span class="pa-l">${curLines(x.them)}</span></span>
-      <span class="pa-p"><span class="pa-n">Me</span><span class="pa-s">get back</span><span class="pa-v">${usdStr(x.meU)}<small>USD</small></span><span class="pa-l">${curLines(x.me)}</span></span></span></button>`;
+    if (i === 0) return `<button class="cs pa" data-act="openBook" data-id="${b.id}" style="top:0;height:${H}px;z-index:100;${bookGrad(b)}"><span class="pa-h"><span class="pa-t">Me &amp; ${nm}</span></span>
+      <span class="pa-c"><span class="pa-p"><span class="pa-s">${nm} gave you</span><span class="pa-v">${usdStr(x.themU)}<small>USD</small></span><span class="pa-l">${curLines(x.them)}</span></span>
+      <span class="pa-p"><span class="pa-s">You gave ${nm}</span><span class="pa-v">${usdStr(x.meU)}<small>USD</small></span><span class="pa-l">${curLines(x.me)}</span></span></span>
+      <span class="pa-net ${cls}"><span>${nt}</span>${cls !== 'z' ? `<b>${usdStr(x.net)} USD</b>` : ''}</span></button>`;
     return `<button class="cs" data-act="openBook" data-id="${b.id}" style="top:${H - 150 + s * i}px;z-index:${100 - i};${bookGrad(b)}"><span class="cs-row bt"><span class="cs-nm">Me &amp; ${nm}</span><span class="cs-pc">${nt.toLowerCase()}</span>${cls !== 'z' ? `<span class="cs-am">${usdStr(x.net)}<small>USD</small></span>` : ''}</span></button>`;
   });
   return `<div class="cstack bstack" style="height:${n > 1 ? H - 150 + s * (n - 1) + 150 : H}px">${cards.join('')}</div>`;
@@ -3335,32 +3369,56 @@ function walletBooks(books) {
 function notebookBook(x) {
   const b = x.b, [nt, cls] = netText(x), nm = esc(b.name);
   return `<button class="nb2" data-act="openBook" data-id="${b.id}"><span class="nb2-t">Me &amp; ${nm}</span><span class="nb2-p">
-    <span class="nbp"><span class="nm o">${nm}</span><span class="sb">gets back</span><span class="vv">${usdStr(x.themU)}<small>USD</small></span><span class="ln">${curLines(x.them)}</span></span>
-    <span class="nbp r"><span class="nm g">Me</span><span class="sb">get back</span><span class="vv">${usdStr(x.meU)}<small>USD</small></span><span class="ln">${curLines(x.me)}</span></span></span>
-    <span class="nb2-net"><span>${cls === 'z' ? nt : 'Net: ' + nt.toLowerCase()}</span>${cls !== 'z' ? `<b class="${cls}">${usdStr(x.net)} USD</b>` : ''}</span></button>`;
+    <span class="nbp"><span class="nm r">${nm}</span><span class="sb">gave you</span><span class="vv">${usdStr(x.themU)}<small>USD</small></span><span class="ln">${curLines(x.them)}</span></span>
+    <span class="nbp rt"><span class="nm g">You</span><span class="sb">gave ${nm}</span><span class="vv">${usdStr(x.meU)}<small>USD</small></span><span class="ln">${curLines(x.me)}</span></span></span>
+    <span class="nb2-net"><span>${nt}</span>${cls !== 'z' ? `<b class="${cls}">${usdStr(x.net)} USD</b>` : ''}</span></button>`;
 }
 function balanceBook(x) {
   const b = x.b, [nt, cls] = netText(x), nm = esc(b.name), o = x.themU, m = x.meU, w = o + m > 0 ? 100 * o / (o + m) : 50;
-  const bars = (o > 0 ? `<i class="o" style="width:${Math.max(3, w).toFixed(1)}%"></i>` : '') + (m > 0 ? `<i class="g" style="width:${Math.max(3, 100 - w).toFixed(1)}%"></i>` : '');
+  const bars = (o > 0 ? `<i class="r" style="width:${Math.max(3, w).toFixed(1)}%"></i>` : '') + (m > 0 ? `<i class="g" style="width:${Math.max(3, 100 - w).toFixed(1)}%"></i>` : '');
   return `<button class="bc" data-act="openBook" data-id="${b.id}"><span class="bc-h"><span class="bc-t">Me &amp; ${nm}</span><span class="bc-net ${cls}"><small>${nt.toLowerCase()}</small>${cls !== 'z' ? `${usdStr(x.net)} USD` : ''}</span></span>
-    <span class="bc-bar">${bars}</span><span class="bc-ends"><span class="o">${nm} \u00b7 ${usdStr(o)} USD</span><span class="g">Me \u00b7 ${usdStr(m)} USD</span></span>
+    <span class="bc-bar">${bars}</span><span class="bc-ends"><span class="r">${nm} gave you \u00b7 ${usdStr(o)} USD</span><span class="g">You gave ${nm} \u00b7 ${usdStr(m)} USD</span></span>
     <span class="bc-cur"><span>${curLines(x.them, ' \u00b7 ')}</span><span>${curLines(x.me, ' \u00b7 ')}</span></span></button>`;
 }
 function tileBook(x) {
   const b = x.b, [nt, cls] = netText(x), nm = esc(b.name);
-  return `<button class="tl" data-act="openBook" data-id="${b.id}" style="${bookGrad(b)}"><span class="tl-n">${nm}</span><span class="tl-k">${nt}</span><span class="tl-v">${cls !== 'z' ? usdStr(x.net) : '0'}<small>USD</small></span><span class="tl-s">Me ${usdStr(x.meU)} \u00b7 ${nm} ${usdStr(x.themU)}</span></button>`;
+  return `<button class="tl" data-act="openBook" data-id="${b.id}" style="${bookGrad(b)}"><span class="tl-n">${nm}</span><span class="tl-k">${nt}</span><span class="tl-v">${cls !== 'z' ? usdStr(x.net) : '0'}<small>USD</small></span><span class="tl-s">You gave ${usdStr(x.meU)} \u00b7 ${nm} ${usdStr(x.themU)}</span></button>`;
+}
+// the card at the top of a person's page, in three styles (Settings > My Ledger > Person card)
+function sideLines(lines) {
+  const fav = S.settings.favorites.slice(0, 3), m = new Map(lines.map(([v, k]) => [k, v]));
+  return fav.concat(lines.map(l => l[1]).filter(k => !fav.includes(k))).map(k => [m.get(k) || 0, k]);
+}
+function personCard(x) {
+  const b = x.b, nm = esc(b.name), [nt, cls] = netText(x), look = S.settings.personCard;
+  const amt = (v, k) => (v ? money(v, k) : '\u2013');
+  const netRow = `<div class="pc-net ${cls}"><span>${nt}</span>${cls !== 'z' ? `<b>${usdStr(x.net)} USD</b>` : ''}</div>`;
+  if (look === 'table') {
+    const them = new Map(x.them.map(([v, k]) => [k, v])), me = new Map(x.me.map(([v, k]) => [k, v]));
+    const fav = S.settings.favorites.slice(0, 3), keys = fav.concat(Array.from(new Set(x.them.concat(x.me).map(l => l[1]))).filter(k => !fav.includes(k)));
+    return `<div class="pc pc-table"><div class="pt-row pt-h"><span></span><span class="r">${nm} gave you</span><span class="g">You gave ${nm}</span></div>
+      ${keys.map(k => `<div class="pt-row"><span class="pt-c">${esc(k)}</span><span>${amt(them.get(k), k)}</span><span>${amt(me.get(k), k)}</span></div>`).join('')}
+      <div class="pt-row pt-tot"><span>Total in USD</span><span>${usdStr(x.themU)}</span><span>${usdStr(x.meU)}</span></div>${netRow}</div>`;
+  }
+  const side = lines => sideLines(lines).map(([v, k]) => `${amt(v, k)} <i>${esc(k)}</i>`).join('<br>');
+  if (look === 'big') {
+    const o = x.themU, m = x.meU, w = o + m > 0 ? 100 * o / (o + m) : 50;
+    return `<div class="pc pc-big"><div class="pcb-k ${cls}">${nt}</div><div class="pcb-v ${cls}">${cls === 'z' ? '0' : usdStr(x.net)}<small>USD</small></div>
+      <div class="pcb-bar">${o > 0 ? `<i class="r" style="width:${Math.max(3, w).toFixed(1)}%"></i>` : ''}${m > 0 ? `<i class="g" style="width:${Math.max(3, 100 - w).toFixed(1)}%"></i>` : ''}</div>
+      <div class="pcb-ends"><div><span class="r">${nm} gave you</span><b>${usdStr(o)} USD</b><span class="pcb-l">${side(x.them)}</span></div>
+      <div class="rt"><span class="g">You gave ${nm}</span><b>${usdStr(m)} USD</b><span class="pcb-l">${side(x.me)}</span></div></div></div>`;
+  }
+  const col = (label, tot, lines) => `<div class="pc-col"><div class="pc-l">${label}</div><div class="pc-v">${usdStr(tot)}<small>USD</small></div><div class="pc-lines">${sideLines(lines).map(([v, k]) => `<span><b>${amt(v, k)}</b> ${esc(k)}</span>`).join('')}</div></div>`;
+  return `<div class="pc pc-card" style="${bookGrad(b)}"><div class="pc-cols">${col(`${nm} gave you`, x.themU, x.them)}${col(`You gave ${nm}`, x.meU, x.me)}</div>${netRow}</div>`;
 }
 
 /* ---- one book ---- */
 PAGES.book = pg => {
   const b = bookById(pg.id);
   if (!b) return null;
-  const x = bookSums(b), [nt, cls] = netText(x), nm = esc(b.name);
-  const col = (name, sub, c, tot, lines) => `<div><div class="bk-n ${c}">${name}</div><div class="bk-s">${sub}</div>${lines.length ? `<div class="bk-tot">${usdStr(tot)}<small>USD</small></div><div class="bk-cap">Total in USD</div>` : ''}<div class="bk-cur">${lines.length ? lines.map(([v, k]) => `<span>${money(v, k)}<i>${esc(k)}</i></span>`).join('') : '<span class="none">Nothing</span>'}</div></div>`;
+  const x = bookSums(b), nm = esc(b.name);
   let h = navBar('', `<button class="nb-i" data-act="editBook" data-id="${b.id}" aria-label="Rename or delete this book">${ic('pencil', 20, 2)}</button>`);
-  h += bigTitle(`Me &amp; ${nm}`);
-  h += `<div class="bk"><div class="bk-c">${col(nm, 'gets back', 'o', x.themU, x.them)}${col('Me', 'get back', 'g', x.meU, x.me)}</div>
-    <div class="bk-net ${cls}"><span>${cls === 'z' ? nt : 'Net: ' + nt.toLowerCase()}</span>${cls !== 'z' ? `<span>${usdStr(x.net)} USD</span>` : ''}</div></div>`;
+  h += bigTitle(`Me &amp; ${nm}`) + personCard(x);
   h += `<div class="lg-add"><button class="o" data-act="addDebt" data-id="${b.id}" data-dir="in">${ic('plus', 17, 2.8)}${nm} gave me</button><button class="g" data-act="addDebt" data-id="${b.id}" data-dir="out">${ic('plus', 17, 2.8)}I gave ${nm}</button></div>`;
   const es = LDG().entries.filter(e => e.b === b.id).sort((a, z) => z.ts - a.ts || z.c - a.c);
   const open = es.filter(e => left(e) > 0), done = es.filter(e => !(left(e) > 0)).sort((a, z) => (z.pd || 0) - (a.pd || 0));
@@ -3376,7 +3434,7 @@ function rateNote() {
 }
 function debtRow(e, b) {
   const out = e.dir === 'out', l = left(e), done = !(l > 0), nm = esc(b.name);
-  const c = done ? ['#AEAEB4', '#7C7C84'] : out ? ['#3DD068', '#1B9A45'] : ['#FF8A3D', '#EF5F0C'];
+  const c = done ? ['#AEAEB4', '#7C7C84'] : out ? ['#3DD068', '#1B9A45'] : ['#FF6B6B', '#D93025'];
   const d = new Date(e.ts), who = out ? `I gave ${nm}` : `${nm} gave me`;
   const sub = done ? (out ? `Got it back on ${fDay(e.pd || e.ts)}` : `Gave it back on ${fDay(e.pd || e.ts)}`)
     : e.paid ? `${who} \u00b7 ${money(e.paid, e.cur)} back, ${money(l, e.cur)} left` : who;
@@ -3561,9 +3619,10 @@ function openLedgerSummary() {
   const t = ledgerAll();
   const rows = (o, cls) => Object.keys(o).sort(curOrder).map(c => { const u = c === 'USD' ? null : toUsd(o[c], c); return `<div class="row"><span class="cb">${esc(c)}</span><span class="row-b"><span class="row-t ${cls}">${money(o[c], c)} ${esc(c)}</span></span><span class="row-v">${u != null ? `\u2248 ${usdStr(u)} USD` : ''}</span></div>`; }).join('')
     || '<div class="row"><span class="row-b"><span class="row-t mut">Nothing</span></span></div>';
-  openSheet(`${grab}<div class="sh-head"><h2>My ledger</h2><p>${plural(t.n, 'book')} \u00b7 totals in US dollars</p></div>
-    <p class="gl">To get back \u00b7 ${usdStr(t.getU)} USD</p><div class="list">${rows(me, 'pos')}</div>
-    <p class="gl">To give back \u00b7 ${usdStr(t.giveU)} USD</p><div class="list">${rows(them, 'neg')}</div>${rateNote()}
+  const ln = ledgerNet();
+  openSheet(`${grab}<div class="sh-head"><h2>${ln.label} ${usdStr(ln.net)} USD</h2><p>${plural(t.n, 'book')} \u00b7 totals in US dollars</p></div>
+    <p class="gl">You gave them \u00b7 ${usdStr(t.getU)} USD</p><div class="list">${rows(me, 'pos')}</div>
+    <p class="gl">They gave you \u00b7 ${usdStr(t.giveU)} USD</p><div class="list">${rows(them, 'neg')}</div>${rateNote()}
     <div class="sh-acts"><button class="btn plain" data-act="close">Close</button></div>`, { cls: 'lsh', kind: 'lsum' });
 }
 function openIqdInfo() { openSheet(iqdInfoHTML(), { cls: 'lsh', kind: 'iqd' }); }
@@ -3576,10 +3635,12 @@ function iqdInfoHTML() {
     <p class="gl">Iraqi card</p><div class="list"><div class="row"><span class="row-b"><span class="row-t">1 USD on the Iraqi card</span><span class="row-s">For expenses saved with \u201cIraqi card\u201d</span></span><input id="cardRate" class="field rate-in" type="text" inputmode="decimal" value="${S.settings.cardRate}" aria-label="IQD for 1 USD on the Iraqi card"><span class="row-v">IQD</span></div></div>
     <div class="sh-acts"><button class="btn" data-act="saveCardRate">Save</button><button class="btn sec" data-act="iqdRefresh">${ic('refresh', 17, 2.4)}Check the market rate now</button></div>`;
 }
-function redrawIqd() { const t = topSheet(); if (t && t.kind === 'iqd' && !(document.activeElement && document.activeElement.id === 'cardRate')) t.el.innerHTML = iqdInfoHTML(); }
-function openLookPicker() {
-  openSheet(`${grab}<div class="sh-head"><h2>Books look</h2><p>How your books show in the Ledger.</p></div><div class="list">${LEDGER_LOOKS.map(([k, n, d]) => `<button class="row set" data-act="setLedgerLook" data-v="${k}"><span class="row-b"><span class="row-t">${n}</span><span class="row-s">${d}</span></span>${S.settings.ledgerLook === k ? `<span class="okk">${ic('check', 18, 2.8)}</span>` : ''}</button>`).join('')}</div>
-    <div class="sh-acts"><button class="btn plain" data-act="close">Close</button></div>`, { cls: 'lsh', kind: 'llook' });
+// while you check the rate by hand, the sheet keeps its loading circle and check mark until they are done
+let iqdManual = false;
+function redrawIqd() { if (iqdManual) return; const t = topSheet(); if (t && t.kind === 'iqd' && !(document.activeElement && document.activeElement.id === 'cardRate')) t.el.innerHTML = iqdInfoHTML(); }
+function openPicker(title, sub, list, cur, act) {
+  openSheet(`${grab}<div class="sh-head"><h2>${title}</h2><p>${sub}</p></div><div class="list">${list.map(([k, n, d]) => `<button class="row set" data-act="${act}" data-v="${k}"><span class="row-b"><span class="row-t">${n}</span><span class="row-s">${d}</span></span>${cur === k ? `<span class="okk">${ic('check', 18, 2.8)}</span>` : ''}</button>`).join('')}</div>
+    <div class="sh-acts"><button class="btn plain" data-act="close">Close</button></div>`, { cls: 'lsh', kind: 'pick' });
 }
 PAGES.ledgerColor = () => {
   const lc = S.settings.ledgerColor;
@@ -3588,22 +3649,17 @@ PAGES.ledgerColor = () => {
       <span class="ccn"><span>${n}</span>${lc === k ? `<span class="ck">${ic('check', 17, 2.8)}</span>` : ''}</span></button>`).join('')}</div>` + footNote('Changes the Ledger card on Home.');
 };
 /* ---- themes: pick one, remove the ones you don't want ---- */
-function themeChips() {
+PAGES.themes = () => {
   const st = S.settings, hid = st.hiddenLooks || [];
-  return `<div class="thr">${LOOKS.filter(l => !hid.includes(l[0]) || l[0] === st.look).map(([k, n, g]) => `<button class="thc" data-act="look" data-v="${k}" aria-pressed="${st.look === k}"><i style="background:${g}"></i><span>${n}</span></button>`).join('')}
-    <button class="thc mng" data-act="themes" aria-label="Manage themes"><i>${ic('pencil', 18, 2.2)}</i><span>Manage</span></button></div>`;
-}
-function themesHTML() {
-  const st = S.settings, hid = st.hiddenLooks || [];
-  const row = ([k, n, g]) => `<div class="row"><span class="thsw" style="background:${g}"></span><span class="row-b"><span class="row-t">${n}</span>${st.look === k ? '<span class="row-s">In use</span>' : ''}</span>${k === 'classic' || st.look === k ? '' : hid.includes(k) ? `<button class="pill" data-act="lookShow" data-v="${k}">Add back</button>` : `<button class="pill red" data-act="lookHide" data-v="${k}">Remove</button>`}</div>`;
-  return `${grab}<div class="sh-head"><h2>Themes</h2><p>Remove the ones you don\u2019t want. You can add them back here any time.</p></div>
-    <div class="list">${LOOKS.filter(l => !hid.includes(l[0])).map(row).join('')}</div>${hid.length ? `<p class="gl">Removed</p><div class="list">${LOOKS.filter(l => hid.includes(l[0])).map(row).join('')}</div>` : ''}
-    <div class="sh-acts"><button class="btn" data-act="close">Done</button></div>`;
-}
-function redrawThemes() { const t = topSheet(); if (t && t.kind === 'themes') t.el.innerHTML = themesHTML(); refresh(); }
-
+  const row = ([k, n, g], removed) => `<div class="row thm">${removed ? `<span class="row-main"><span class="thsw" style="background:${g}"></span><span class="row-b"><span class="row-t">${n}</span></span></span>`
+    : `<button class="row-main" data-act="look" data-v="${k}" aria-pressed="${st.look === k}"><span class="thsw" style="background:${g}"></span><span class="row-b"><span class="row-t">${n}</span>${st.look === k ? '<span class="row-s">In use</span>' : ''}</span>${st.look === k ? `<span class="okk">${ic('check', 18, 2.8)}</span>` : ''}</button>`}
+    ${k === 'classic' || st.look === k ? '' : removed ? `<button class="pill" data-act="lookShow" data-v="${k}">Add back</button>` : `<button class="pill red" data-act="lookHide" data-v="${k}">Remove</button>`}</div>`;
+  return navBar('') + bigTitle('Theme') + '<p class="sub-t">Each theme comes with its card color. Remove the ones you don\u2019t want; you can add them back below.</p>'
+    + `<div class="list">${LOOKS.filter(l => !hid.includes(l[0])).map(l => row(l, false)).join('')}</div>`
+    + (hid.length ? groupLabel('Removed') + `<div class="list">${LOOKS.filter(l => hid.includes(l[0])).map(l => row(l, true)).join('')}</div>` : '');
+};
 const LEDGER_A = {
-  ledgerSwap() { ui.ledger = !ui.ledger; render(); },
+  ledgerSwap() { ui.ledger = !ui.ledger; swapFx = true; render(); },
   ledgerCard() { openLedgerSummary(); },
   newBook(el) { openBookSheet(null, !!(el && el.dataset.from === 'debt')); },
   editBook(el) { const b = bookById(el.dataset.id); if (b) openBookSheet(b); },
@@ -3622,20 +3678,38 @@ const LEDGER_A = {
   settleAll(el) { settleAll(el.dataset.id); },
   settlePart(el) { settlePart(el.dataset.id); },
   ledgerOpen(el) { S.settings.ledgerOpen = el.dataset.v === 'swipe' ? 'swipe' : 'behind'; write(); refresh(); toast(S.settings.ledgerOpen === 'swipe' ? 'Swipe your spending card to reach the Ledger.' : 'Tap the card behind your spending card to open the Ledger.'); },
-  ledgerLookPick() { openLookPicker(); },
+  ledgerLookPick() { openPicker('Books look', 'How your books show in the Ledger.', LEDGER_LOOKS, S.settings.ledgerLook, 'setLedgerLook'); },
+  personCardPick() { openPicker('Person card', 'The card at the top of each person\u2019s page.', PERSON_CARDS, S.settings.personCard, 'setPersonCard'); },
+  setPersonCard(el) { S.settings.personCard = el.dataset.v; write(); closeSheet(); refresh(); toast(`Person card: ${nameOf(PERSON_CARDS, el.dataset.v)}`); },
+  swapAnimPick() { openPicker('Switch animation', 'When you move between your spending card and the Ledger.', SWAP_ANIMS, S.settings.swapAnim, 'setSwapAnim'); },
+  setSwapAnim(el) { S.settings.swapAnim = el.dataset.v; write(); closeSheet(); refresh(); toast(`Switch animation: ${nameOf(SWAP_ANIMS, el.dataset.v)}`); },
   setLedgerLook(el) { S.settings.ledgerLook = el.dataset.v; write(); closeSheet(); refresh(); toast(`Books look: ${(LEDGER_LOOKS.find(l => l[0] === el.dataset.v) || ['', ''])[1]}`); },
   ledgerColor() { go('ledgerColor'); },
   setLedgerColor(el) { S.settings.ledgerColor = el.dataset.c; write(); refresh(); },
   iqdInfo() { openIqdInfo(); refreshIqd().then(() => { redrawIqd(); refresh(); }).catch(() => {}); },
-  iqdRefresh() { refreshIqd(true).then(() => { redrawIqd(); refresh(); toast('Dinar rate updated.'); }).catch(() => toast('Can\u2019t reach the rate right now. The last one is kept.')); },
+  iqdRefresh(el) {
+    if (!el || iqdManual) return;
+    iqdManual = true;
+    const label = el.innerHTML, t0 = Date.now();
+    el.classList.add('busy'); el.innerHTML = '<span class="spin" aria-hidden="true"></span>Checking\u2026';
+    refreshIqd(true).then(() => setTimeout(() => {
+      if (!el.isConnected) { iqdManual = false; refresh(); return; }
+      el.classList.remove('busy'); el.classList.add('ok'); el.innerHTML = `<span class="okc" aria-hidden="true">${ic('check', 15, 3.2)}</span>Updated`;
+      setTimeout(() => { iqdManual = false; redrawIqd(); refresh(); }, 1100);
+    }, Math.max(0, 700 - (Date.now() - t0)))).catch(() => {
+      iqdManual = false;
+      if (el.isConnected) { el.classList.remove('busy'); el.innerHTML = label; }
+      toast('Can\u2019t reach the rate right now. The last one is kept.');
+    });
+  },
   saveCardRate() {
     const v = +String(($('#cardRate') || {}).value || '').replace(/[^\d.]/g, '');
     if (!(v >= 100 && v <= 100000)) { toast('Type the IQD you pay for 1 USD, e.g. 1560.'); return; }
     S.settings.cardRate = Math.round(v * 100) / 100; persist(); closeSheet(); refresh(); toast(`Iraqi card: 1 USD = ${nfmt(S.settings.cardRate)} IQD`);
   },
-  themes() { openSheet(themesHTML(), { cls: 'lsh', kind: 'themes' }); },
-  lookHide(el) { const h = S.settings.hiddenLooks || (S.settings.hiddenLooks = []); if (!h.includes(el.dataset.v)) h.push(el.dataset.v); write(); redrawThemes(); },
-  lookShow(el) { S.settings.hiddenLooks = (S.settings.hiddenLooks || []).filter(k => k !== el.dataset.v); write(); redrawThemes(); }
+  themes() { go('themes'); },
+  lookHide(el) { const h = S.settings.hiddenLooks || (S.settings.hiddenLooks = []); if (!h.includes(el.dataset.v)) h.push(el.dataset.v); write(); refresh(); },
+  lookShow(el) { S.settings.hiddenLooks = (S.settings.hiddenLooks || []).filter(k => k !== el.dataset.v); write(); refresh(); }
 };
 
 /* ---------------- first run & install screens ---------------- */
@@ -4449,6 +4523,8 @@ const INTROS = [
   ['walletsign', 'Wallet + Signature', 'Your card flips in, the name is signed on it by hand, then it slides into place'],
   ['card', 'Card', 'The screen shrinks into your card'],
   ['lime', 'Lime', 'The app icon pops up, then slides away'],
+  ['shine', 'Shine', 'Your logo appears as a light passes over it, then the screen opens'],
+  ['bounce', 'Bounce', 'The letters jump in one by one, then slide away'],
 ];
 const secStr = n => (n % 1 ? n.toFixed(1) : String(n)) + ' s';
 const introLabel = () => S.settings.intro === 'off' ? 'Off' : ((INTROS.find(x => x[0] === S.settings.intro) || INTROS[0])[1] + ' \u00b7 ' + secStr(S.settings.introSec));
@@ -4458,7 +4534,7 @@ function playSplash() {
   const el = $('#splash');
   if (!el) return;
   if (!splashOn) { el.remove(); return; }
-  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, walletsign: introWalletSign, card: introCard, lime: introLime }[document.documentElement.getAttribute('data-splash')] || introWriting;
+  const fn = { signature: introSignature, receipt: introReceipt, count: introCount, wallet: introWallet, walletsign: introWalletSign, card: introCard, lime: introLime, shine: introShine, bounce: introBounce }[document.documentElement.getAttribute('data-splash')] || introWriting;
   const D = Math.round((S ? S.settings.introSec : 1.5) * 1000);
   const done = () => { el.remove(); document.documentElement.classList.remove('app-open'); splashOn = false; applyTheme(); };
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -4638,6 +4714,39 @@ function introLime(el, D, done) {
   my.animate([{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'scale(1.07)', offset: .62 }, { opacity: 1, transform: 'scale(1)' }],
     { duration: P, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
   sp.animate([{ opacity: 0, transform: 'translateY(45%)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: Math.round(P * .7), delay: Math.round(P * .42), easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+  setTimeout(() => {
+    barBack();
+    const o = { duration: E, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' };
+    box.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-24vh)' }], o);
+    el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], o).onfinish = done;
+  }, D - E);
+}
+// shine: the logo comes in on your card color as a light passes over it, then the screen opens up
+function introShine(el, D, done) {
+  const box = el.querySelector('.sp-lime'), my = box && box.querySelector('b'), sp = box && box.querySelector('span');
+  if (!box || !my || !sp) { done(); return; }
+  const E = Math.min(700, Math.max(360, D * 0.28)), P = Math.min(900, Math.max(420, (D - E) * 0.55)), ease = 'cubic-bezier(.2,.8,.2,1)';
+  my.animate([{ opacity: 0, transform: 'translateY(18px) scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: P, easing: ease, fill: 'both' });
+  sp.animate([{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: P, delay: Math.round(P * 0.25), easing: ease, fill: 'both' });
+  const sh = document.createElement('div');
+  sh.className = 'sp-shine';
+  el.appendChild(sh);
+  sh.animate([{ transform: 'translateX(0) skewX(-18deg)' }, { transform: `translateX(${Math.round(innerWidth * 2.6)}px) skewX(-18deg)` }],
+    { duration: Math.max(520, Math.round((D - E) * 0.55)), delay: Math.round(P * 0.55), easing: 'cubic-bezier(.45,0,.2,1)', fill: 'both' });
+  setTimeout(() => {
+    barBack();
+    el.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.12)' }], { duration: E, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).onfinish = done;
+  }, D - E);
+}
+// bounce: the letters of the name jump in one by one, then everything slides up
+function introBounce(el, D, done) {
+  const box = el.querySelector('.sp-lime'), my = box && box.querySelector('b'), sp = box && box.querySelector('span');
+  if (!box || !my || !sp) { done(); return; }
+  const split = n => { const t = n.textContent; n.textContent = ''; n.style.opacity = 1; return Array.from(t).map(ch => { const s = document.createElement('i'); s.className = 'lt'; s.textContent = ch; n.appendChild(s); return s; }); };
+  const letters = split(my).concat(split(sp));
+  const E = Math.min(800, Math.max(380, D * 0.3)), step = Math.min(70, Math.max(28, (D - E) * 0.45 / letters.length));
+  letters.forEach((l, i) => l.animate([{ opacity: 0, transform: 'translateY(70%) scale(.6)' }, { opacity: 1, transform: 'translateY(-14%) scale(1.06)', offset: 0.6 }, { opacity: 1, transform: 'none' }],
+    { duration: 520, delay: Math.round(i * step), easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both' }));
   setTimeout(() => {
     barBack();
     const o = { duration: E, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' };
