@@ -1,12 +1,14 @@
-/*! My Spending 2.0.0 \u2014 personal expense tracker.
+/*! My Spending \u2014 personal expense tracker.
  * Your data is saved on this iPhone. If you turn on GitHub backup, a copy is also saved in your own private GitHub repository.
  * Source is split into small files (src/*.js) that the build joins into app.js. */
 (() => {
 'use strict';
+// never run inside another page: it could be used to trick you into tapping things here
+if (window.top !== window.self) { document.documentElement.innerHTML = '<body><p style="font:17px system-ui;padding:24px">Open My Spending in its own window.</p></body>'; return; }
 
-const VERSION = '2.4.2';
-const RELEASED = '2026-12-18';   // the day this version was made (filled in by the build)
-const NOTES = 'Exchange rates: type your own dinar rate for when IQWealth is down. It is used instead of the market rate until you clear it.|Person page: the amounts in IQD and EGP now show under the USD amount, in the same style.|Each book shows the day it started.|Lime theme: messages at the bottom are lime with black text, and red text when something is ended or deleted. End buttons are lime with red text.|Settings: Version shows only the number.';   // what is new in this version, one line per |
+const VERSION = '2.5.0';
+const RELEASED = '2026-12-22';   // the day this version was made (filled in by the build)
+const NOTES = 'New card: My Donation. Start a period and add what you give, in any currency. The total shows with its value in USD and IQD. End a period and a new one starts; old ones stay saved.|Home now has three cards: swipe, or tap a card behind, to move between My Spending, My Ledger and My Donation. Their settings are in Settings > Cards on Home.|Safer sync: what you add on one device is kept even if another device just removed its period or book, and a wrong clock on one device cannot undo newer changes.|Security: the app runs only its own code, checks every backup file, synced copy and app file before using it, and talks only to GitHub and the rate sites.|GitHub sync stops and tells you if your backup repository ever becomes public. Erase all data now removes every leftover copy.|Expenses in Iraqi dinar are now converted at the market rate, or at your own rate if you set one.|Fixed: the rate box in Exchange rates, the Connected line in Backup and sync, and the category color dots were not drawn right.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -14,7 +16,7 @@ const DAY = 864e5;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/* ---------------- icons (Lucide, MIT) ---------------- */
+/* ---------------- icons (Lucide, ISC licence; see vendor/lucide-LICENSE.txt) ---------------- */
 const P = {
   home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .71-1.53l7-6a2 2 0 0 1 2.58 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
@@ -67,6 +69,7 @@ const P = {
   ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   importI: '<path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/>',
   wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  handHeart: '<path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
 
   /* category icons */
@@ -127,7 +130,7 @@ const CAT_ICONS = ['cart', 'utensils', 'fuel', 'coffee', 'car', 'bag', 'receipt'
   'wifi', 'phone', 'laptop', 'tv', 'music', 'game', 'camera', 'ticket', 'wine', 'apple', 'zap', 'droplet', 'flame', 'umbrella',
   'briefcase', 'grad', 'steth', 'bank', 'card', 'piggy', 'key', 'pin', 'smile', 'globe', 'tag', 'coins'];
 const svg = (paths, size = 20, sw = 2, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const ic = (name, size, sw, cls) => svg(P[name] || P.package, size, sw, cls);
+const ic = (name, size, sw, cls) => svg(has(P, name) ? P[name] : P.package, size, sw, cls);
 const chev = () => `<span class="chv">${ic('right', 18, 2.2)}</span>`;
 
 /* category color palette: [light, dark] gradient pairs */
@@ -167,6 +170,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const pad = n => String(n).padStart(2, '0');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const num = v => (Number.isFinite(+v) ? +v : 0);
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const plural = (n, w, ws) => `${n.toLocaleString('en-US')} ${n === 1 ? w : (ws || w + 's')}`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sod = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -304,8 +308,12 @@ function allCurrencies() {
  *   categories: [{ id, name, icon, color (index into PAL), hidden }],   order = order shown
  *   periods: [{ id, name, start, end|null, currency, imp?, items: [
  *       { id, amt (cents, in the period currency), cat, note, ts (date, noon), c (created ms),
- *         oc? (original currency), oa? (original cents), rate? (period currency per 1 original), imp? } ] }],
- *   settings: { ...see defSettings() }
+ *         oc? (original currency), oa? (original cents), rate? (period currency per 1 original), imp?,
+ *         fx? (its value in USD and IQD when it was saved, see fxFor) } ] }],
+ *   ledger: { books, entries }        see 11-ledger.js
+ *   don: { periods: [...] }           My Donation: the same shape as the periods above, but items have no category
+ *   settings: { ...see defSettings() },
+ *   sync: { del: { type: { id: when it was deleted } }, orderU, setU }
  * }
  */
 let S = null;
@@ -324,46 +332,74 @@ const defSettings = () => ({
   cardColor: 'sapphire', appearance: 'auto', look: 'classic', hideCats: false, intro: 'writing', introSec: 1.5,
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
-  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqdMine: 0, iqd: null, personCard: 'card', swapAnim: 'rise',
+  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqdMine: 0, iqd: null, personCard: 'card', swapAnim: 'rise', donColor: 'emerald',
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
-const blankSync = () => ({ del: { i: {}, p: {}, c: {}, b: {}, e: {} }, orderU: 0, setU: 0 });
-const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], ledger: { books: [], entries: [] }, settings: defSettings(), sync: blankSync() });
+// what can be deleted on one device and must stay deleted on the others: item, period, category, ledger book, ledger entry, donation period, gift
+const SYNC_TYPES = ['i', 'p', 'c', 'b', 'e', 'd', 'g'];
+const blankDel = () => { const o = {}; for (const t of SYNC_TYPES) o[t] = {}; return o; };
+const blankSync = () => ({ del: blankDel(), orderU: 0, setU: 0 });
+const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], ledger: { books: [], entries: [] }, don: { periods: [] }, settings: defSettings(), sync: blankSync() });
 const okCode = c => typeof c === 'string' && /^[A-Z]{3}$/.test(c);
+
+/* ---------------- checking data that comes in ----------------
+ * Everything that is loaded (from this device, a backup file, GitHub or Undo) goes through normalize(): only known fields
+ * are kept and each one is checked, because names, notes and ids end up in the page. */
+const T_MIN = Date.UTC(1900, 0, 1), T_MAX = Date.UTC(2100, 0, 1), MAX_AMT = 1e15;
+const okDate = v => clamp(+v, T_MIN, T_MAX);                                      // a date that must be there
+const okWhen = v => { const n = num(v); return n > 0 ? Math.min(n, T_MAX) : 0; };  // a time that can be missing (0)
+// change times (u and deletions) are only compared with each other, never shown. A nonsense one from a broken file must
+// still leave room for later ones.
+const okStamp = v => { const n = Math.round(num(v)); return n > 0 ? (n > 9e15 ? 8e15 : n) : 0; };
+const okAmt = v => { const n = Math.round(+v); return n > 0 ? Math.min(n, MAX_AMT) : 0; };
+const okVal = v => { const n = num(v); return n > 0 ? Math.min(n, MAX_AMT) : 0; };
+const okText = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').slice(0, max);
+// ids are written into the page and used as keys: only letters, digits, _ and -. Anything else becomes a plain id made
+// from it (the same one on every device, so things that point to each other still do).
+function safeId(v) {
+  const s = String(v);
+  if (/^[\w-]{1,60}$/.test(s) && !(s in {})) return s;
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+  return 'x' + h.toString(36) + s.length.toString(36);
+}
 
 function normCats(list) {
   const out = [], seen = new Set();
   for (const c of Array.isArray(list) ? list : []) {
-    if (!c || typeof c.id !== 'string' || !c.id || seen.has(c.id)) continue;
-    const name = String(c.name || '').trim().slice(0, 30);
-    if (!name) continue;
-    seen.add(c.id);
-    const nc = { id: c.id, name, icon: P[c.icon] ? c.icon : 'tag', color: clamp(Math.round(num(c.color)), 0, PAL.length - 1), hidden: !!c.hidden && c.id !== 'other' };
-    if (num(c.u)) nc.u = num(c.u);
+    if (!c || typeof c.id !== 'string' || !c.id) continue;
+    const id = safeId(c.id), name = okText(c.name, 200).trim().slice(0, 30);
+    if (!name || seen.has(id)) continue;
+    seen.add(id);
+    const nc = { id, name, icon: typeof c.icon === 'string' && has(P, c.icon) ? c.icon : 'tag', color: clamp(Math.round(num(c.color)), 0, PAL.length - 1), hidden: !!c.hidden && id !== 'other' };
+    if (okStamp(c.u)) nc.u = okStamp(c.u);
     out.push(nc);
   }
   if (!out.length) return DEF_CATS.map(c => Object.assign({ hidden: false }, c));
   if (!seen.has('other')) out.push(Object.assign({ hidden: false }, DEF_CATS[DEF_CATS.length - 1]));
   return out;
 }
+const GH_OWNER = /^[A-Za-z0-9][\w-]{0,59}$/;
+const okRepo = r => typeof r === 'string' && /^[\w.-]{1,100}$/.test(r) && !/^\.+$/.test(r);
 function normSettings(st) {
   const d = defSettings();
   st = st || {};
-  d.lastBackupAt = num(st.lastBackupAt) || null;
-  d.snoozeUntil = num(st.snoozeUntil);
-  d.changedAt = num(st.changedAt);
+  d.lastBackupAt = okWhen(st.lastBackupAt) || null;
+  d.snoozeUntil = okWhen(st.snoozeUntil);
+  d.changedAt = okWhen(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
   if (LOOKS.some(l => l[0] === st.look)) d.look = st.look;
   if (Array.isArray(st.hiddenLooks)) d.hiddenLooks = st.hiddenLooks.filter(k => k !== 'classic' && LOOKS.some(l => l[0] === k));
   if (st.ledgerOpen === 'swipe') d.ledgerOpen = 'swipe';
   if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
   if (st.ledgerColor === 'black' || CARD_COLORS.some(c => c[0] === st.ledgerColor)) d.ledgerColor = st.ledgerColor;
+  if (st.donColor === 'black' || CARD_COLORS.some(c => c[0] === st.donColor)) d.donColor = st.donColor;
   if (num(st.cardRate) >= 100 && num(st.cardRate) <= 100000) d.cardRate = +st.cardRate;
   if (num(st.iqdMine) >= 100 && num(st.iqdMine) <= 100000) d.iqdMine = +st.iqdMine;
   if (['table', 'big'].includes(st.personCard)) d.personCard = st.personCard;
   if (['slide', 'flip', 'fade', 'off'].includes(st.swapAnim)) d.swapAnim = st.swapAnim;
-  if (st.iqd && num(st.iqd.mid) > 0) d.iqd = { mid: +st.iqd.mid, buy: num(st.iqd.buy), sell: num(st.iqd.sell), pub: num(st.iqd.pub), off: num(st.iqd.off), at: num(st.iqd.at), src: String(st.iqd.src || '').slice(0, 40) };
+  if (st.iqd && okVal(st.iqd.mid)) d.iqd = { mid: okVal(st.iqd.mid), buy: okVal(st.iqd.buy), sell: okVal(st.iqd.sell), pub: okWhen(st.iqd.pub), off: okVal(st.iqd.off), at: okWhen(st.iqd.at), src: okText(st.iqd.src, 40) };
   if (['auto', 'light', 'dark'].includes(st.appearance)) d.appearance = st.appearance;
   if (['writing', 'signature', 'receipt', 'count', 'wallet', 'walletsign', 'card', 'lime', 'shine', 'bounce', 'off'].includes(st.intro)) d.intro = st.intro;
   if (num(st.introSec) >= 1 && num(st.introSec) <= 5) d.introSec = Math.round(num(st.introSec) * 2) / 2;
@@ -374,81 +410,93 @@ function normSettings(st) {
   if (st.rateAuto === false) d.rateAuto = false;
   if (st.rates && st.rates.usd && typeof st.rates.usd === 'object') {
     const usd = {};
-    for (const k of Object.keys(st.rates.usd)) if (okCode(k) && num(st.rates.usd[k]) > 0) usd[k] = +st.rates.usd[k];
-    if (usd.USD) d.rates = { at: num(st.rates.at), date: String(st.rates.date || ''), src: String(st.rates.src || ''), usd };
+    for (const k of Object.keys(st.rates.usd)) if (okCode(k) && okVal(st.rates.usd[k])) usd[k] = okVal(st.rates.usd[k]);
+    if (usd.USD) d.rates = { at: okWhen(st.rates.at), date: okText(st.rates.date, 24), src: okText(st.rates.src, 40), usd };
   }
   if (st.manualRates && typeof st.manualRates === 'object') {
-    for (const k of Object.keys(st.manualRates)) if (/^[A-Z]{3}>[A-Z]{3}$/.test(k) && num(st.manualRates[k]) > 0) d.manualRates[k] = +st.manualRates[k];
+    for (const k of Object.keys(st.manualRates)) if (/^[A-Z]{3}>[A-Z]{3}$/.test(k) && okVal(st.manualRates[k])) d.manualRates[k] = okVal(st.manualRates[k]);
   }
   if (st.gh && typeof st.gh === 'object') {
     const g = st.gh;
-    d.gh.owner = String(g.owner || '').slice(0, 60);
-    if (/^[\w.-]{1,100}$/.test(g.repo || '')) d.gh.repo = g.repo;
-    if (/^[\w./-]{1,120}$/.test(g.path || '')) d.gh.path = g.path;
+    // these make up the address the token is sent to: plain names only, never a path
+    if (GH_OWNER.test(g.owner || '')) d.gh.owner = g.owner;
+    if (okRepo(g.repo)) d.gh.repo = g.repo;
+    if (/^[\w-][\w.-]{0,80}\.json$/.test(g.path || '')) d.gh.path = g.path;
     d.gh.auto = g.auto !== false;
-    d.gh.lastAt = num(g.lastAt) || null;
-    d.gh.lastError = String(g.lastError || '').slice(0, 200);
+    d.gh.lastAt = okWhen(g.lastAt) || null;
+    d.gh.lastError = okText(g.lastError, 200);
   }
-  if (Array.isArray(st.imports)) d.imports = st.imports.filter(x => x && x.id).slice(-10).map(x => ({ id: String(x.id), at: num(x.at), file: String(x.file || '').slice(0, 120), count: num(x.count), periods: num(x.periods), cats: Array.isArray(x.cats) ? x.cats.map(String).slice(0, 300) : [], startWas: num(x.startWas) || null, startPid: x.startPid ? String(x.startPid) : null }));
+  if (Array.isArray(st.imports)) d.imports = st.imports.filter(x => x && x.id).slice(-10).map(x => ({ id: safeId(x.id), at: okWhen(x.at), file: okText(x.file, 120), count: num(x.count), periods: num(x.periods), cats: Array.isArray(x.cats) ? x.cats.slice(0, 300).map(safeId) : [], startWas: okWhen(x.startWas) || null, startPid: x.startPid ? safeId(x.startPid) : null }));
   return d;
 }
-function normalize(raw) {
-  const s = raw && raw.data && Array.isArray(raw.data.periods) ? raw.data : raw;
-  if (!s || !Array.isArray(s.periods)) throw new Error('not-a-backup');
-  const out = blank();
-  out.createdAt = num(s.createdAt) || Date.now();
-  out.categories = normCats(s.categories);
-  out.settings = normSettings(s.settings);
-  out.ledger = normLedger(s.ledger);
-  const catIds = new Set(out.categories.map(c => c.id));
-  const pIds = new Set(), iIds = new Set();
-  for (const p of s.periods) {
-    if (!p || !Number.isFinite(+p.start)) continue;
+// a list of periods with their items (catIds: the categories an expense can have; donations have none)
+function normPeriods(list, mainCurrency, catIds) {
+  const out = [], pIds = new Set(), iIds = new Set();
+  for (const p of Array.isArray(list) ? list : []) {
+    if (!p || p.start == null || !Number.isFinite(+p.start)) continue;
     const np = {
-      id: String(p.id || uid()), name: String(p.name || '').slice(0, 60), start: +p.start,
-      end: p.end == null ? null : (Number.isFinite(+p.end) ? +p.end : null),
-      currency: okCode(p.currency) ? p.currency : out.settings.mainCurrency, items: []
+      id: p.id ? safeId(p.id) : uid(), name: okText(p.name, 60), start: okDate(p.start),
+      end: p.end == null || !Number.isFinite(+p.end) ? null : okDate(p.end),
+      currency: okCode(p.currency) ? p.currency : mainCurrency, items: []
     };
-    if (p.imp) np.imp = String(p.imp);
-    if (num(p.u)) np.u = num(p.u);
+    if (np.end != null && np.end < np.start) np.end = np.start;
+    if (p.imp) np.imp = safeId(p.imp);
+    if (okStamp(p.u)) np.u = okStamp(p.u);
     if (Array.isArray(p.gaps)) {
-      const g = p.gaps.filter(x => Array.isArray(x) && Number.isFinite(+x[0]) && Number.isFinite(+x[1]) && +x[0] <= +x[1]).map(x => [+x[0], +x[1]]).slice(0, 200);
+      const g = p.gaps.filter(x => Array.isArray(x) && Number.isFinite(+x[0]) && Number.isFinite(+x[1]) && +x[0] <= +x[1]).map(x => [okDate(x[0]), okDate(x[1])]).slice(0, 200);
       if (g.length) np.gaps = g;
     }
     if (pIds.has(np.id)) np.id = uid();
     pIds.add(np.id);
     for (const it of Array.isArray(p.items) ? p.items : []) {
-      if (!it) continue;
-      const amt = Math.round(+it.amt), ts = +it.ts;
-      if (!(amt > 0) || !Number.isFinite(ts)) continue;
-      let id = String(it.id || uid());
+      if (!it || it.ts == null || !Number.isFinite(+it.ts)) continue;
+      const amt = okAmt(it.amt), ts = okDate(it.ts);
+      if (!amt) continue;
+      let id = it.id ? safeId(it.id) : uid();
       if (iIds.has(id)) id = uid();
       iIds.add(id);
-      const ni = { id, amt, cat: catIds.has(it.cat) ? it.cat : 'other', note: String(it.note || '').slice(0, 120), ts, c: num(it.c) || ts };
-      if (okCode(it.oc) && it.oc !== np.currency && Math.round(+it.oa) > 0 && num(it.rate) > 0) { ni.oc = it.oc; ni.oa = Math.round(+it.oa); ni.rate = +it.rate; }
-      if (it.imp) ni.imp = String(it.imp);
+      const ni = { id, amt };
+      if (catIds) { const c = it.cat == null ? '' : safeId(it.cat); ni.cat = catIds.has(c) ? c : 'other'; }
+      ni.note = okText(it.note, 120); ni.ts = ts; ni.c = okWhen(it.c) || ts;
+      if (okCode(it.oc) && it.oc !== np.currency && okAmt(it.oa) && okVal(it.rate)) { ni.oc = it.oc; ni.oa = okAmt(it.oa); ni.rate = okVal(it.rate); }
+      if (it.imp) ni.imp = safeId(it.imp);
       const f = it.fx;
-      if (f && (f.m === 'cash' || f.m === 'card') && okCode(f.c) && num(f.usd) > 0 && num(f.iqd) > 0 && num(f.ru) > 0)
-        ni.fx = { m: f.m, c: f.c, ru: +f.ru, mq: num(f.mq), cq: num(f.cq), usd: +f.usd, iqd: +f.iqd };
-      ni.u = num(it.u) || ni.c;
+      if (f && (f.m === 'cash' || f.m === 'card') && okCode(f.c) && okVal(f.usd) && okVal(f.iqd) && okVal(f.ru))
+        ni.fx = { m: f.m, c: f.c, ru: okVal(f.ru), mq: okVal(f.mq), cq: okVal(f.cq), usd: okVal(f.usd), iqd: okVal(f.iqd) };
+      else if (!catIds && it.pm === 'card') ni.pm = 'card';       // a donation still waiting for its values (see donFill)
+      ni.u = okStamp(it.u) || ni.c;
       np.items.push(ni);
     }
-    out.periods.push(np);
+    out.push(np);
   }
+  // exactly one period is open: the current one
+  out.sort((a, b) => a.start - b.start);
+  const open = out.filter(p => p.end == null);
+  for (const p of open.slice(0, -1)) p.end = p.items.reduce((m, i) => Math.max(m, i.ts), p.start);
+  if (out.length && !open.length) {
+    const last = out[out.length - 1];
+    out.push({ id: uid(), name: '', start: sod(Math.max(Date.now(), last.end)), end: null, currency: last.currency, items: [] });
+  }
+  return out;
+}
+function normalize(raw) {
+  const s = raw && raw.data && Array.isArray(raw.data.periods) ? raw.data : raw;
+  if (!s || !Array.isArray(s.periods)) throw new Error('not-a-backup');
+  const out = blank();
+  out.createdAt = okWhen(s.createdAt) || Date.now();
+  out.categories = normCats(s.categories);
+  out.settings = normSettings(s.settings);
+  out.ledger = normLedger(s.ledger);
+  const mc = out.settings.mainCurrency;
+  out.periods = normPeriods(s.periods, mc, new Set(out.categories.map(c => c.id)));
+  out.don = { periods: normPeriods(s.don && s.don.periods, mc, null) };
   out.sync = blankSync();
   const sy = s.sync && typeof s.sync === 'object' ? s.sync : {};
-  for (const t of ['i', 'p', 'c', 'b', 'e']) {
+  for (const t of SYNC_TYPES) {
     const src = sy.del && sy.del[t] && typeof sy.del[t] === 'object' ? sy.del[t] : {};
-    for (const id of Object.keys(src)) if (num(src[id]) > 0) out.sync.del[t][id] = num(src[id]);
+    for (const id of Object.keys(src)) if (okStamp(src[id])) out.sync.del[t][safeId(id)] = okStamp(src[id]);
   }
-  out.sync.orderU = num(sy.orderU); out.sync.setU = num(sy.setU);
-  out.periods.sort((a, b) => a.start - b.start);
-  const open = out.periods.filter(p => p.end == null);
-  for (const p of open.slice(0, -1)) p.end = Math.max(p.start, ...p.items.map(i => i.ts));
-  if (out.periods.length && !out.periods.some(p => p.end == null)) {
-    const last = out.periods[out.periods.length - 1];
-    out.periods.push({ id: uid(), name: '', start: sod(Math.max(Date.now(), last.end)), end: null, currency: last.currency, items: [] });
-  }
+  out.sync.orderU = okStamp(sy.orderU); out.sync.setU = okStamp(sy.setU);
   // the main currency follows the current period (1.0 kept the currency on the period only)
   const c = out.periods.find(p => p.end == null);
   if (c && !(s.settings && okCode(s.settings.mainCurrency))) out.settings.mainCurrency = c.currency;
@@ -460,25 +508,25 @@ function normLedger(src) {
   const out = { books: [], entries: [] }, bIds = new Set(), eIds = new Set();
   const g = src && typeof src === 'object' ? src : {};
   for (const b of Array.isArray(g.books) ? g.books : []) {
-    if (!b || typeof b.id !== 'string' || !b.id || bIds.has(b.id)) continue;
-    const name = String(b.name || '').trim().slice(0, 40);
-    if (!name) continue;
-    bIds.add(b.id);
-    const nb = { id: b.id, name, col: clamp(Math.round(num(b.col)), 0, PAL.length - 1), c: num(b.c) || Date.now() };
-    if (num(b.u)) nb.u = num(b.u);
-    if (num(b.end) > 0) nb.end = num(b.end);
+    if (!b || typeof b.id !== 'string' || !b.id) continue;
+    const id = safeId(b.id), name = okText(b.name, 200).trim().slice(0, 40);
+    if (!name || bIds.has(id)) continue;
+    bIds.add(id);
+    const nb = { id, name, col: clamp(Math.round(num(b.col)), 0, PAL.length - 1), c: okWhen(b.c) || Date.now() };
+    if (okStamp(b.u)) nb.u = okStamp(b.u);
+    if (okWhen(b.end)) nb.end = okWhen(b.end);
     out.books.push(nb);
   }
   for (const e of Array.isArray(g.entries) ? g.entries : []) {
-    if (!e || typeof e.id !== 'string' || !e.id || eIds.has(e.id) || !bIds.has(e.b)) continue;
-    const amt = Math.round(+e.amt);
-    if (!(amt > 0) || !okCode(e.cur) || !Number.isFinite(+e.ts)) continue;
-    eIds.add(e.id);
-    const ne = { id: e.id, b: e.b, dir: e.dir === 'in' ? 'in' : 'out', amt, cur: e.cur, note: String(e.note || '').slice(0, 120), ts: +e.ts, c: num(e.c) || +e.ts };
-    const paid = Math.round(num(e.paid));
+    if (!e || typeof e.id !== 'string' || !e.id || e.ts == null || !Number.isFinite(+e.ts)) continue;
+    const id = safeId(e.id), b = safeId(e.b), amt = okAmt(e.amt), ts = okDate(e.ts);
+    if (eIds.has(id) || !bIds.has(b) || !amt || !okCode(e.cur)) continue;
+    eIds.add(id);
+    const ne = { id, b, dir: e.dir === 'in' ? 'in' : 'out', amt, cur: e.cur, note: okText(e.note, 120), ts, c: okWhen(e.c) || ts };
+    const paid = okAmt(e.paid);
     if (paid > 0) ne.paid = Math.min(paid, amt);
-    if (ne.paid >= amt) ne.pd = num(e.pd) || +e.ts;
-    if (num(e.u)) ne.u = num(e.u);
+    if (ne.paid >= amt) ne.pd = okWhen(e.pd) || ts;
+    if (okStamp(e.u)) ne.u = okStamp(e.u);
     out.entries.push(ne);
   }
   return out;
@@ -486,6 +534,7 @@ function normLedger(src) {
 function load() {
   let raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { storageOK = false; }
+  lastRaw = raw;
   if (!raw) return blank();
   try { return normalize(JSON.parse(raw)); }
   catch (e) {
@@ -493,14 +542,35 @@ function load() {
     return blank();
   }
 }
-let saveWarned = false;
-function write() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); saveWarned = false; return true; }
+let saveBad = false;   // the last save didn't work: until one does, every message at the bottom of the screen says so (see toast)
+// Safari counts 2 bytes for every letter once a text has one that isn't Latin, so a single Arabic note would halve the room
+// for the data (5 MB). Written as \uXXXX they keep it whole, and JSON.parse reads them back as they were.
+const packed = o => JSON.stringify(o).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+let lastRaw = null;    // what the storage held when this copy of the app last read or wrote it
+// alone: put this data in place whatever another open tab saved (after Erase or Replace)
+function write(alone = false) {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!alone && raw !== null && raw !== lastRaw) joinTab(raw);
+    const text = packed(S);
+    localStorage.setItem(KEY, text);
+    lastRaw = text; saveBad = false;
+    return true;
+  }
   catch (e) {
-    if (!saveWarned) toast(`Could not save on this ${deviceName()}. Storage may be full \u2014 make a backup now.`, { ms: 9000 });
-    saveWarned = true;
+    const first = !saveBad;
+    saveBad = true;
+    if (first) toast('');
     return false;
   }
+}
+// another open tab saved something this one had not seen: keep both
+function joinTab(raw) {
+  let n;
+  try { n = normalize(JSON.parse(raw)); } catch (e) { return; }
+  if (!n.periods.length || !S.periods.length) return;
+  S = mergeStates(S, n);
+  shadow = signatures(S);
 }
 // call after every change the user makes: saves, and schedules the GitHub copy
 /* ---------------- change tracking (for sync between devices) ---------------- */
@@ -516,13 +586,27 @@ function signatures(st) {
   const lg = st.ledger || { books: [], entries: [] };
   for (const b of lg.books) m.set('b:' + b.id, JSON.stringify([b.name, b.col, b.end || 0]));
   for (const e of lg.entries) m.set('e:' + e.id, JSON.stringify([e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]));
+  for (const p of (st.don ? st.don.periods : [])) { m.set('d:' + p.id, sigPeriod(p)); for (const it of p.items) m.set('g:' + it.id, sigItem(it, p.id)); }
   m.set('order', st.categories.map(c => c.id).join(','));
   m.set('set', sigShared(st));
   return m;
 }
 let shadow = null;   // what the data looked like after the last save or sync
+// the time to write on a change: now, but always later than every change this data has seen. So a device whose clock is
+// (or was) wrong cannot make its old changes win over newer ones.
+let topStamp = 0;
+function nextStamp(...states) {
+  const see = v => { if (v > topStamp) topStamp = v; };
+  for (const st of states) {
+    for (const list of [st.periods, st.don ? st.don.periods : []]) for (const p of list) { see(p.u); for (const it of p.items) see(it.u); }
+    for (const c of st.categories) see(c.u);
+    if (st.ledger) { for (const b of st.ledger.books) see(b.u); for (const e of st.ledger.entries) see(e.u); }
+    if (st.sync) { see(st.sync.orderU); see(st.sync.setU); for (const t of SYNC_TYPES) for (const id of Object.keys(st.sync.del[t] || {})) see(st.sync.del[t][id]); }
+  }
+  return topStamp = Math.max(Date.now(), topStamp + 1);
+}
 function stampChanges() {
-  const now = Date.now(), next = signatures(S), sy = S.sync || (S.sync = blankSync());
+  const now = nextStamp(S), next = signatures(S), sy = S.sync || (S.sync = blankSync());
   if (shadow) {
     for (const p of S.periods) {
       if (shadow.get('p:' + p.id) !== next.get('p:' + p.id)) p.u = now;
@@ -532,15 +616,19 @@ function stampChanges() {
     const lg = S.ledger || { books: [], entries: [] };
     for (const b of lg.books) if (shadow.get('b:' + b.id) !== next.get('b:' + b.id)) b.u = now;
     for (const e of lg.entries) if (shadow.get('e:' + e.id) !== next.get('e:' + e.id)) e.u = now;
+    for (const p of (S.don ? S.don.periods : [])) {
+      if (shadow.get('d:' + p.id) !== next.get('d:' + p.id)) p.u = now;
+      for (const it of p.items) if (shadow.get('g:' + it.id) !== next.get('g:' + it.id)) it.u = now;
+    }
     if (shadow.get('order') !== next.get('order')) sy.orderU = now;
     if (shadow.get('set') !== next.get('set')) sy.setU = now;
     for (const k of shadow.keys()) {
       const t = k[0];
-      if ('ipcbe'.includes(t) && k[1] === ':' && !next.has(k)) (sy.del[t] || (sy.del[t] = {}))[k.slice(2)] = now;
+      if (SYNC_TYPES.includes(t) && k[1] === ':' && !next.has(k)) (sy.del[t] || (sy.del[t] = {}))[k.slice(2)] = now;
     }
   }
   // something that is back (e.g. after Undo) is no longer deleted
-  for (const k of next.keys()) { const t = k[0]; if ('ipcbe'.includes(t) && k[1] === ':' && sy.del[t]) delete sy.del[t][k.slice(2)]; }
+  for (const k of next.keys()) { const t = k[0]; if (SYNC_TYPES.includes(t) && k[1] === ':' && sy.del[t]) delete sy.del[t][k.slice(2)]; }
   shadow = next;
 }
 function persist() { S.settings.changedAt = Date.now(); stampChanges(); const ok = write(); ghSchedule(); return ok; }
@@ -556,9 +644,17 @@ const snapshot = () => JSON.stringify(S);
 
 /* ---------------- lookups ---------------- */
 const cur = () => S.periods.find(p => p.end == null);
-const byId = id => S.periods.find(p => p.id === id);
+// spending periods and donation periods work the same way: these find the right list for either kind
+const DON = () => S.don || (S.don = { periods: [] });
+const isDon = p => !!p && DON().periods.includes(p);
+const periodsOf = p => (isDon(p) ? DON().periods : S.periods);
+const openOf = list => list.find(p => p.end == null);
+const byId = id => S.periods.find(p => p.id === id) || DON().periods.find(p => p.id === id);
 const savedList = () => S.periods.filter(p => p.end != null).sort((a, b) => b.start - a.start);
 const countItems = st => st.periods.reduce((n, p) => n + p.items.length, 0);
+const countGifts = st => (st.don ? st.don.periods : []).reduce((n, p) => n + p.items.length, 0);
+const countDebts = st => (st.ledger ? st.ledger.entries.length : 0);
+const countAll = st => countItems(st) + countGifts(st) + countDebts(st);
 const mainCur = () => S.settings.mainCurrency;
 function findItem(id) {
   for (const p of S.periods) { const it = p.items.find(i => i.id === id); if (it) return { p, it }; }
@@ -704,7 +800,7 @@ async function fetchJSON(url, ms = 9000) {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const t = setTimeout(() => ctl && ctl.abort(), ms);
   try {
-    const r = await fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+    const r = await fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctl ? ctl.signal : undefined });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   } finally { clearTimeout(t); }
@@ -722,8 +818,9 @@ function refreshRates(force = false) {
         for (const k of Object.keys(res.usd)) { const K = k.toUpperCase(); if (/^[A-Z]{3}$/.test(K) && +res.usd[k] > 0) usd[K] = +res.usd[k]; }
         if (!usd.EGP || !usd.EUR) continue;
         usd.USD = 1;
-        S.settings.rates = { at: Date.now(), date: String(res.date || ''), src: src.name, usd };
+        S.settings.rates = { at: Date.now(), date: okText(res.date, 24), src: src.name, usd };
         write();
+        if (iqdMine() || iqdMarket()) donFill();       // else it waits for the dinar's market rate, see refreshIqd
         return S.settings.rates;
       } catch (e) { /* try the next source */ }
     }
@@ -731,19 +828,31 @@ function refreshRates(force = false) {
   })().finally(() => { rateJob = null; });
   return rateJob;
 }
-// how many `to` for 1 `from`; null when unknown
+// the automatic rate: how many `to` for 1 `from`; null when unknown.
+// The dinar always goes through the dollar, at your own rate or the market rate (IQWealth), never at the official one.
+function autoRate(from, to) {
+  const t = S.settings.rates, q = iqdMine() || iqdMarket();
+  if (q && (from === 'IQD') !== (to === 'IQD')) {
+    const other = from === 'IQD' ? to : from, per = other === 'USD' ? 1 : t && t.usd[other];   // of the other currency for 1 USD
+    if (per) return { rate: from === 'IQD' ? per / q : q / per, kind: 'auto', via: iqdMine() ? 'your' : 'the market', at: t ? t.at : 0 };
+  }
+  if (t && t.usd[from] && t.usd[to]) return { rate: t.usd[to] / t.usd[from], kind: 'auto', at: t.at };
+  return null;
+}
+// the rate to use: one you typed yourself, else the automatic one
 function getRate(from, to) {
   if (from === to) return { rate: 1, kind: 'same' };
   const m = S.settings.manualRates;
   if (m[from + '>' + to]) return { rate: m[from + '>' + to], kind: 'manual' };
   if (m[to + '>' + from]) return { rate: 1 / m[to + '>' + from], kind: 'manual' };
-  const t = S.settings.rates;
-  if (t && t.usd[from] && t.usd[to]) return { rate: t.usd[to] / t.usd[from], kind: 'auto', at: t.at };
-  return null;
+  return autoRate(from, to);
 }
+// where an automatic rate comes from, in words
+const autoText = r => (r.via ? `Through USD at ${r.via} dinar rate` : `Online rate${S.settings.rates && S.settings.rates.date ? ` of ${esc(S.settings.rates.date)}` : ''}`);
 
 /* ---------------- UI state, navigation ---------------- */
-const ui = { tab: 'home', stack: [], ledger: false, insights: uiPrefs.insights || 'year', iy: null, im: null, icur: null };
+// deck: which card is in front on Home: 'spend', 'ledger' or 'donate'
+const ui = { tab: 'home', stack: [], deck: 'spend', insights: ['period', 'month', 'year'].includes(uiPrefs.insights) ? uiPrefs.insights : 'year', iy: null, im: null, icur: null };
 let ob = { currency: 'EGP', start: null };
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -805,7 +914,7 @@ if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (S) appl
 
 /* ---------------- render ---------------- */
 // Settings pages and the row that opens each (to mark the open one in the list)
-const SETTINGS_ROW = { cardColor: 'cardColor', categories: 'categories', favorites: 'favorites', rates: 'rates', backup: 'goBackup', github: 'github', importer: 'importer', preview: 'importer', help: 'help' };
+const SETTINGS_ROW = { cardColor: 'cardColor', themes: 'themes', ledgerColor: 'ledgerColor', donColor: 'donColor', categories: 'categories', favorites: 'favorites', rates: 'rates', backup: 'goBackup', github: 'github', importer: 'importer', preview: 'importer', help: 'help' };
 function render() {
   applyTheme();
   let html, noTabs = false;
@@ -840,7 +949,7 @@ function render() {
   document.body.classList.toggle('wide', wide);
   document.body.classList.toggle('split-on', inSplit);
   $('#view').innerHTML = html;
-  ledgerAfter();
+  deckAfter();
   if (inSplit) markSelected();
   $$('#tabbar .tab').forEach(b => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 }
@@ -906,7 +1015,7 @@ function itemRow(it, p, mode = 'recent') {
     : `${money(it.amt, p.currency)}${mode === 'cat' ? `<small>${esc(p.currency)}</small>` : ''}`;
   return `<button class="row" data-act="edit" data-id="${it.id}">${icon}<span class="row-b"><span class="row-t">${title}</span>${sub ? `<span class="row-s">${sub}</span>` : ''}</span><span class="row-a">${amt}</span></button>`;
 }
-function dayGroups(items, p) {
+function dayGroups(items, p, row = itemRow) {
   const groups = [];
   let g = null;
   for (const it of sortItems(items)) {
@@ -915,7 +1024,7 @@ function dayGroups(items, p) {
     g.items.push(it); g.total += it.amt;
   }
   return groups.map(gr => `<div class="day"><div class="day-h"><span>${dayLabel(gr.k)}</span><span>${money(gr.total, p.currency)} ${esc(p.currency)}</span></div>
-    <div class="list">${gr.items.map(it => itemRow(it, p, 'day')).join('')}</div></div>`).join('');
+    <div class="list">${gr.items.map(it => row(it, p, 'day')).join('')}</div></div>`).join('');
 }
 function catBars(cats, total, code, opts = {}) {
   if (!cats.length) return '';
@@ -1000,6 +1109,10 @@ let toastTimer = null, toastFn = null;
 function toast(msg, opt = {}) {
   const t = $('#toast');
   if (!t) return;
+  if (saveBad) {      // nothing may say "Saved" when it wasn't
+    msg = `Not saved: the storage on this ${deviceName()} is full or blocked. Open Settings \u203a Backup and sync and ${ghConnected() ? 'tap Sync now' : 'save a backup file'} now.`;
+    opt = Object.assign({}, opt, { ms: 12000, end: true });
+  }
   toastFn = opt.action || null;
   t.classList.toggle('end', !!opt.end);
   t.innerHTML = `<span>${esc(msg)}</span>${opt.action ? `<button data-act="toastAction">${esc(opt.label || 'Undo')}</button>` : ''}`;
@@ -1024,7 +1137,7 @@ const TABS = {};
 const PAGES = {};
 const TAB_TITLES = { home: 'Home', periods: 'Periods', insights: 'Insights', settings: 'Settings' };
 const PAGE_TITLES = { period: 'Details', category: 'Category', cats: 'Categories', compare: 'Compare', results: 'Results', cardColor: 'Card color',
-  categories: 'Categories', favorites: 'Favorites', rates: 'Rates', backup: 'Backup', github: 'GitHub', importer: 'Import', preview: 'Preview', help: 'Help', mainCur: 'Currency' };
+  categories: 'Categories', favorites: 'Favorites', rates: 'Rates', backup: 'Backup', github: 'GitHub', importer: 'Import', preview: 'Preview', help: 'Help', mainCur: 'Currency', book: 'Book', don: 'Donations', themes: 'Theme', ledgerColor: 'Card color', donColor: 'Card color' };
 
 function todayLine(p, st, today) {
   const c = p.currency;
@@ -1069,14 +1182,14 @@ function catStack(p, st) {
   });
   return `<div class="cstack" style="height:${(n - 1) * s + H}px">${cards.join('')}</div>`;
 }
-// the latest expenses: today and yesterday each with its total, then older ones
-function recentHTML(p) {
+// the latest expenses (or donations): today and yesterday each with its total, then older ones
+function recentHTML(p, row = itemRow, open = 'openPeriod') {
   const items = sortItems(p.items), t0 = sod(Date.now()), y0 = sod(addDays(t0, -1));
   const td = items.filter(it => sod(it.ts) === t0), yd = items.filter(it => sod(it.ts) === y0);
   const older = items.filter(it => sod(it.ts) < y0).slice(0, isWide() ? 8 : 5);
-  const see = `<button class="lnk" data-act="openPeriod" data-id="${p.id}" data-to="exp">See all</button>`;
+  const see = `<button class="lnk" data-act="${open}" data-id="${p.id}" data-to="exp">See all</button>`;
   const tot = list => `<span class="dh-t">${money(list.reduce((s, it) => s + it.amt, 0), p.currency)} ${esc(p.currency)}</span>`;
-  const grp = (title, list, right, mode) => `<div class="sh dh"><h2>${title}</h2><div class="sh-r">${right}</div></div><div class="list">${list.map(it => itemRow(it, p, mode)).join('')}</div>`;
+  const grp = (title, list, right, mode) => `<div class="sh dh"><h2>${title}</h2><div class="sh-r">${right}</div></div><div class="list">${list.map(it => row(it, p, mode)).join('')}</div>`;
   let h = '';
   if (td.length) h += grp('Today', td, tot(td), 'day');
   if (yd.length) h += grp('Yesterday', yd, tot(yd), 'day');
@@ -1084,11 +1197,73 @@ function recentHTML(p) {
   else h += `<div class="dh-see">${see}</div>`;
   return h;
 }
+/* ---- the cards on Home: My Spending, My Ledger, My Donation ----
+ * One is in front (ui.deck). The others are one swipe away, or show as strips behind it (Settings > Cards on Home). */
+const DECK = ['spend', 'ledger', 'donate'];
+const DECK_NAMES = { spend: 'my spending', ledger: 'my ledger', donate: 'my donation' };
+function deckCard(k, p, st) {
+  if (k === 'ledger') return ledgerCardHTML({ act: 'ledgerCard' });
+  if (k === 'donate') return donCardHTML({ act: 'donCard' });
+  return mainCardHTML(p, { st, act: 'openPeriod', details: true });
+}
+// the strip of a card that is behind; n: 1 = right behind the front card, 2 = furthest
+function peekHTML(k, p, st, n) {
+  let cls, info;
+  if (k === 'ledger') { const x = ledgerNet(); cls = ledgerCls(); info = `<span class="pk-r ${x.cls}"><small>${x.label.toLowerCase()}</small>${usdStr(x.net)} USD</span>`; }
+  else if (k === 'donate') { const x = donNow(); cls = inkCls(S.settings.donColor); info = `<span class="pk-r"><small>donated</small>${money(x.total, x.code)} ${esc(x.code)}</span>`; }
+  else { const c = S.settings.cardColor; cls = `k-${c}${lightCard(c) ? ' lt-card' : ''}`; info = `<span class="pk-r"><small>total spent</small>${money(st.total, p.currency)} ${esc(p.currency)}</span>`; }
+  return `<button class="pk pk${n} ${cls}" data-act="deckTo" data-v="${k}" aria-label="Open ${DECK_NAMES[k]}"><span class="pk-in"><span class="pk-lo"><b>my</b>${DECK_NAMES[k].slice(3)}</span>${info}</span></button>`;
+}
+function homeCards(p, st) {
+  if (S.settings.ledgerOpen === 'swipe') {
+    return `<div class="mcw pgw"><div class="deck" id="deck">${DECK.map(k => deckCard(k, p, st)).join('')}</div>
+      <div class="deck-dots">${DECK.map(k => `<button data-act="deckTo" data-v="${k}" aria-label="Show ${DECK_NAMES[k]}"${k === ui.deck ? ' class="on" aria-current="true"' : ''}><i></i></button>`).join('')}</div></div>`;
+  }
+  const behind = DECK.filter(k => k !== ui.deck);
+  return `<div class="mcw wst">${peekHTML(behind[1], p, st, 2)}${peekHTML(behind[0], p, st, 1)}${deckCard(ui.deck, p, st)}</div>`;
+}
+let deckT = null, swapFx = false;
+// after each render: scroll the deck to the card in front, and change the page when a swipe ends on another card
+function deckAfter() {
+  const el = document.getElementById('deck');
+  if (el) {
+    const step = () => (el.children.length > 1 ? el.children[1].offsetLeft - el.children[0].offsetLeft : el.clientWidth) || 1;
+    el.scrollLeft = DECK.indexOf(ui.deck) * step();
+    el.addEventListener('scroll', () => {
+      clearTimeout(deckT);
+      deckT = setTimeout(() => {
+        if (!el.isConnected || !el.clientWidth) return;
+        const k = DECK[clamp(Math.round(el.scrollLeft / step()), 0, DECK.length - 1)];
+        if (k !== ui.deck) { ui.deck = k; swapFx = true; render(); }
+      }, 140);
+    }, { passive: true });
+  }
+  if (swapFx) { swapFx = false; playSwap(); }
+}
+// the move from one card to another (Settings > Cards on Home > Switch animation)
+function playSwap() {
+  const k = S.settings.swapAnim;
+  if (k === 'off' || reduceMotion() || !document.body.animate) return;
+  const ease = 'cubic-bezier(.2,.8,.2,1)';
+  const front = $('#view .h-card .wst > .mc');
+  if (front) {
+    const kf = k === 'slide' ? [{ transform: 'translateX(70px)', opacity: 0 }, { transform: 'none', opacity: 1 }]
+      : k === 'flip' ? [{ transform: 'perspective(900px) rotateX(72deg)', transformOrigin: '50% 0', opacity: 0 }, { transform: 'perspective(900px) rotateX(0deg)', transformOrigin: '50% 0', opacity: 1 }]
+      : k === 'fade' ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ transform: 'translateY(-46px) scale(.93)', opacity: .55 }, { transform: 'none', opacity: 1 }];
+    front.animate(kf, { duration: k === 'flip' ? 540 : 440, easing: ease });
+    for (const pk of $$('#view .h-card .wst > .pk')) pk.animate(k === 'rise' ? [{ transform: 'translateY(46px) scale(1.04)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 90, easing: ease, fill: 'backwards' });
+  }
+  $$('#view .hgrid > :not(.h-card)').forEach((n, i) => n.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 90 + i * 45, easing: ease, fill: 'backwards' }));
+  const h = $('#view header.lt');
+  if (h) h.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+}
 TABS.home = () => {
   const p = cur(), st = stats(p);
-  if (ui.ledger) return ledgerHome(p, st);
+  if (ui.deck === 'ledger') return ledgerHome(p, st);
+  if (ui.deck === 'donate') return donHome(p, st);
   let h = largeHeader('My Spending', iconBtn('filter', 'filter', 'Filter by dates') + iconBtn('pdf', 'pdf', 'Export PDF report', ` data-id="${p.id}"`));
-  let g = `<div class="h-card">${homeCards(p, st, false)}</div>`;
+  let g = `<div class="h-card">${homeCards(p, st)}</div>`;
   g += `<div class="h-tiles">${tilesHTML(p, st)}</div>`;
   const nudge = backupNudge();
   if (nudge) g += `<div class="h-nudge">${nudge}</div>`;
@@ -1134,7 +1309,8 @@ PAGES.cats = pg => {
   return h;
 };
 
-/* ---------------- add / edit an expense ---------------- */
+/* ---------------- add / edit an expense or a donation ----------------
+ * A donation (a.don) has no category: in its place the sheet shows what the amount is worth in EGP, USD and IQD. */
 let addState = null;
 function amtCents(s) { const v = parseFloat(s); return Number.isFinite(v) ? Math.round(v * 100) : 0; }
 function amtString(cents, code) {
@@ -1158,15 +1334,16 @@ function openAdd(item, period, opts = {}) {
     const ts = p.end == null ? noon(Date.now()) : noon(Math.min(p.end, Date.now()));
     addState = { pid: p.id, editId: null, cur: pc, amt: '', cat: opts.cat || null, note: '', ts, rate: 1, rateKind: 'same' };
   }
-  const a = addState;
-  const html = `<div class="add">${grab}
-    <div class="snav"><button class="snav-l" data-act="close">Cancel</button><h2 class="snav-t">${item ? 'Edit expense' : 'New expense'}</h2>
+  const a = addState, don = isDon(p);
+  a.don = don;
+  const html = `<div class="add${don ? ' don' : ''}">${grab}
+    <div class="snav"><button class="snav-l" data-act="close">Cancel</button><h2 class="snav-t">${don ? (item ? 'Edit donation' : 'New donation') : item ? 'Edit expense' : 'New expense'}</h2>
       <span class="snav-r">${item ? `<button class="snav-a red" data-act="delItem">Delete</button>` : ''}</span></div>
     <div class="add-scroll">
       <div class="amt-wrap"><div class="amt-line"><span id="amtV" class="amt zero">0</span><button class="cur-chip" data-act="addCur">${esc(a.cur)}${ic('down', 15, 2.4)}</button></div>
         <p id="addSub" class="add-sub"></p><p id="addFx" class="add-sub fx"></p></div>
-      <div id="addCats" class="add-cats" role="group" aria-label="Category"></div>
-      <div class="add-fields"><input id="note" class="field grow" type="text" maxlength="120" placeholder="Note (optional)" autocomplete="off" enterkeyhint="done" dir="auto" value="${esc(a.note)}">
+      ${don ? '<div id="addVals" class="add-vals" aria-live="polite"></div>' : '<div id="addCats" class="add-cats" role="group" aria-label="Category"></div>'}
+      <div class="add-fields"><input id="note" class="field grow" type="text" maxlength="120" placeholder="${don ? 'Who or what for? (optional)' : 'Note (optional)'}" autocomplete="off" enterkeyhint="done" dir="auto" value="${esc(a.note)}">
         <button class="field when" data-act="when">${ic('calendar', 16, 2)}<span id="whenTxt"></span></button></div>
       <div class="save-wrap save2"><button id="saveBtn" class="btn save" data-act="saveItem" data-m="cash" disabled>Type the amount</button><button id="saveCard" class="btn save card" data-act="saveItem" data-m="card" hidden>Iraqi card</button></div>
     </div>
@@ -1176,6 +1353,9 @@ function openAdd(item, period, opts = {}) {
   if (a.cur !== pc && a.rateKind !== 'custom') resolveRate();
   drawAddCats();
   updateAdd();
+  // the dinar's market rate can be missing or a few hours old: get it while the amount is typed
+  const q = S.settings.iqd;
+  refreshIqd().then(n => { if (n === q || addState !== a) return; if (a.rateKind === 'auto') resolveRate(); updateAdd(); }).catch(() => {});
 }
 function drawAddCats() {
   const a = addState, box = $('#addCats');
@@ -1236,17 +1416,18 @@ function updateAdd() {
   $('#whenTxt').textContent = d === t ? 'Today' : d === sod(addDays(t, -1)) ? 'Yesterday' : fDay(a.ts);
   const cents = amtCents(a.amt), btn = $('#saveBtn');
   const needRate = a.cur !== p.currency && !a.rate;
-  btn.disabled = !(cents > 0 && a.cat) || needRate;
+  btn.disabled = !(cents > 0 && (a.don || a.cat)) || needRate;
   const card = $('#saveCard'), item = a.editId ? p.items.find(i => i.id === a.editId) : null, was = item && item.fx ? item.fx.m : '';
-  if (btn.disabled) { btn.textContent = !(cents > 0) ? 'Type the amount' : !a.cat ? 'Pick a category' : 'Enter the rate first'; btn.removeAttribute('aria-label'); if (card) card.hidden = true; }
+  if (btn.disabled) { btn.textContent = !(cents > 0) ? 'Type the amount' : !a.don && !a.cat ? 'Pick a category' : 'Enter the rate first'; btn.removeAttribute('aria-label'); if (card) card.hidden = true; }
   else {
     btn.innerHTML = `${ic('coins', 18, 2.2)}<span>Paid cash</span>`;
     btn.setAttribute('aria-label', `Save ${amtDisplay(a.amt)} ${a.cur}, paid cash`);
     btn.classList.toggle('was', was === 'cash');
     if (card) { card.hidden = false; card.innerHTML = `${ic('card', 18, 2.2)}<span>Iraqi card</span>`; card.setAttribute('aria-label', `Save ${amtDisplay(a.amt)} ${a.cur}, paid with the Iraqi card`); card.classList.toggle('was', was === 'card'); }
   }
-  const fxl = $('#addFx');
-  if (fxl) fxl.innerHTML = addFxText(a, p);
+  const fxl = $('#addFx'), vals = $('#addVals');
+  if (vals) vals.innerHTML = donValues(a, p);
+  else if (fxl) fxl.innerHTML = addFxText(a, p);
 }
 function keyPress(k) {
   const a = addState;
@@ -1267,14 +1448,15 @@ function saveItem(method) {
   if (!a) return;
   const p = byId(a.pid);
   const cents = amtCents(a.amt);
-  if (!(cents > 0) || !a.cat || !p) return;
+  if (!(cents > 0) || !(a.don || a.cat) || !p) return;
   const foreign = a.cur !== p.currency;
   if (foreign && !a.rate) return;
   const base = addBase();
   if (!(base > 0)) { toast('That amount is too small after converting.'); return; }
   const note = ($('#note') ? $('#note').value : a.note).trim().slice(0, 120);
   const before = snapshot();
-  const fields = { amt: base, cat: a.cat, note, ts: noon(a.ts) };
+  const fields = { amt: base, note, ts: noon(a.ts) };
+  if (!a.don) fields.cat = a.cat;
   let it;
   if (a.editId) {
     it = p.items.find(i => i.id === a.editId);
@@ -1288,14 +1470,16 @@ function saveItem(method) {
   else { delete it.oc; delete it.oa; delete it.rate; }
   // its value in USD and IQD, kept from today (only for expenses added from version 2.3 on)
   const m = method === 'card' ? 'card' : 'cash';
-  if (!a.editId) { const f = fxFor(cents, a.cur, m, null); if (f) it.fx = f; }
-  else if (it.fx) { const f = fxFor(cents, a.cur, m, it.fx); if (f) it.fx = f; }
+  const wait = a.don && m === 'cash' && iqdJob && !iqdMine() && !iqdMarket();      // the market rate is on its way: donFill adds the values when it is here
+  if (!a.editId) { const f = wait ? null : fxFor(cents, a.cur, m, null); if (f) it.fx = f; }
+  else if (it.fx || a.don) { const f = fxFor(cents, a.cur, m, it.fx || null); if (f) it.fx = f; }
+  if (a.don) { if (it.fx || m !== 'card') delete it.pm; else it.pm = 'card'; }
   if (foreign) {
     const rc = S.settings.recentCur.filter(c => c !== a.cur);
     rc.unshift(a.cur);
     S.settings.recentCur = rc.slice(0, 6);
   }
-  const msg = `${a.editId ? 'Updated' : 'Saved'} \u00b7 ${catName(a.cat)} ${amtDisplay(a.amt)} ${a.cur}${m === 'card' ? ' \u00b7 Iraqi card' : ''}`;
+  const msg = `${a.editId ? 'Updated' : a.don ? 'Donation saved' : 'Saved'} \u00b7 ${a.don ? '' : catName(a.cat) + ' '}${amtDisplay(a.amt)} ${a.cur}${m === 'card' ? ' \u00b7 Iraqi card' : ''}`;
   persist();
   closeAll();
   render();
@@ -1335,8 +1519,8 @@ function filterCurrencies(q) {
 }
 function openRateEdit() {
   const a = addState, p = byId(a.pid);
-  const auto = (() => { const t = S.settings.rates; return t && t.usd[a.cur] && t.usd[p.currency] ? t.usd[p.currency] / t.usd[a.cur] : null; })();
-  openSheet(`${head(`${a.cur} to ${p.currency} rate`, auto ? `Latest online rate: 1 ${a.cur} = ${rateStr(auto)} ${p.currency}${S.settings.rates.date ? ` (${esc(S.settings.rates.date)})` : ''}.` : 'Type how many ' + esc(p.currency) + ' you get for 1 ' + esc(a.cur) + '.')}
+  const ar = autoRate(a.cur, p.currency), auto = ar ? ar.rate : null;
+  openSheet(`${head(`${a.cur} to ${p.currency} rate`, auto ? `${autoText(ar)}: 1 ${a.cur} = ${rateStr(auto)} ${p.currency}.` : 'Type how many ' + esc(p.currency) + ' you get for 1 ' + esc(a.cur) + '.')}
     <div class="rate-in"><span>1 ${esc(a.cur)} =</span><input id="rateIn" class="field" type="text" inputmode="decimal" autocomplete="off" value="${a.rate ? rateStr(a.rate, true).replace(/,/g, '') : ''}"><span>${esc(p.currency)}</span></div>
     <label class="chk"><input id="rateKeep" type="checkbox"> Always use this rate for ${esc(a.cur)}</label>
     <div class="sh-acts"><button class="btn" data-act="rateOk">Use this rate</button>${auto ? `<button class="btn plain" data-act="rateAuto">Use the online rate</button>` : ''}</div>`, { kind: 'rate' });
@@ -1773,13 +1957,16 @@ TABS.settings = () => {
       <div class="seg in-list">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-act="appear" data-v="${k}" aria-pressed="${st.appearance === k}">${l}</button>`).join('')}</div>
       ${r('splashPick', 'sparkles', '#AF52DE', 'Opening animation', introLabel())}</div>` +
     brandLabel('ledger') + `<div class="list">
-      <div class="row set">${setIcon('swap', 'linear-gradient(160deg,#2A3517,#0B1005)')}<span class="row-b"><span class="row-t">Open the Ledger</span><span class="row-s">From your spending card to your books</span></span></div>
-      <div class="seg in-list">${[['behind', 'Card behind'], ['swipe', 'Swipe']].map(([k, l]) => `<button data-act="ledgerOpen" data-v="${k}" aria-pressed="${st.ledgerOpen === k}">${l}</button>`).join('')}</div>
       ${r('ledgerLookPick', 'book', '#FF9500', 'Books look', esc((LEDGER_LOOKS.find(l => l[0] === st.ledgerLook) || LEDGER_LOOKS[0])[1]))}
       ${r('personCardPick', 'card', '#FF2D55', 'Person card', esc(nameOf(PERSON_CARDS, st.personCard)))}
-      ${r('swapAnimPick', 'sparkles', '#AF52DE', 'Switch animation', esc(nameOf(SWAP_ANIMS, st.swapAnim)))}
-      ${r('ledgerColor', 'palette', '#3A3A3C', 'Ledger card color', esc((LEDGER_COLORS.find(c => c[0] === st.ledgerColor) || LEDGER_COLORS[0])[1]), `<span class="swatch ${st.ledgerColor === 'black' ? 'k-ink' : 'k-' + st.ledgerColor}"></span>`)}
+      ${r('ledgerColor', 'palette', '#3A3A3C', 'Ledger card color', esc(nameOf(LEDGER_COLORS, st.ledgerColor)), `<span class="swatch ${st.ledgerColor === 'black' ? 'k-ink' : 'k-' + st.ledgerColor}"></span>`)}
       ${r('iqdInfo', 'globe', '#0A84FF', 'Dinar rate', iqdRate() ? `${iqdKind()} \u00b7 ${rateFmt(iqdRate())}` : 'Not loaded')}</div>` +
+    brandLabel('donation') + `<div class="list">
+      ${r('donColor', 'palette', '#1B9A45', 'Donation card color', esc(nameOf(LEDGER_COLORS, st.donColor)), `<span class="swatch ${st.donColor === 'black' ? 'k-ink' : 'k-' + st.donColor}"></span>`)}</div>` +
+    groupLabel('Cards on Home') + `<div class="list">
+      <div class="row set">${setIcon('swap', 'linear-gradient(160deg,#2A3517,#0B1005)')}<span class="row-b"><span class="row-t">Move between cards</span><span class="row-s">My Spending, My Ledger, My Donation</span></span></div>
+      <div class="seg in-list">${[['behind', 'Cards behind'], ['swipe', 'Swipe']].map(([k, l]) => `<button data-act="ledgerOpen" data-v="${k}" aria-pressed="${st.ledgerOpen === k}">${l}</button>`).join('')}</div>
+      ${r('swapAnimPick', 'sparkles', '#AF52DE', 'Switch animation', esc(nameOf(SWAP_ANIMS, st.swapAnim)))}</div>` +
     groupLabel('Money') + `<div class="list">
       ${r('categories', 'tagI', '#FF9500', 'Categories', String(S.categories.length))}
       ${r('mainCur', 'coins', '#34C759', 'Main currency', esc(st.mainCurrency))}
@@ -1874,7 +2061,7 @@ PAGES.rates = () => {
     const r = getRate(c, m);
     const manual = r && r.kind === 'manual';
     return `<button class="row set" data-act="rateRow" data-c="${c}"><span class="cb">${c}</span><span class="row-b"><span class="row-t">1 ${c} = ${r ? rateStr(r.rate) : '\u2013'} ${m}</span>
-      <span class="row-s">${manual ? 'Your rate \u00b7 tap to change or reset' : r ? 'Online rate' : 'No rate yet'}</span></span>${chev()}</button>`;
+      <span class="row-s">${manual ? 'Your rate \u00b7 tap to change or reset' : r ? (r.via ? autoText(r) : 'Online rate') : 'No rate yet'}</span></span>${chev()}</button>`;
   };
   return navBar('') + bigTitle('Exchange rates') +
     `<div class="list"><div class="row set"><span class="row-b"><span class="row-t">Get rates online</span><span class="row-s">Updated daily. Free, no account needed.</span></span>${toggle(st.rateAuto, 'rateAutoT')}</div>
@@ -1885,12 +2072,14 @@ PAGES.rates = () => {
 };
 PAGES.help = () => navBar('') + bigTitle('Help') + `<div class="faq">
   <details open><summary>Where is my data?</summary><p>On this ${deviceName()}, inside the My Spending app on your Home Screen. If you connect GitHub, it\u2019s also saved in your own private GitHub repository after every change.</p></details>
-  <details><summary>More than one iPhone or iPad</summary><p>Connect GitHub on each one (Settings \u203a GitHub sync) with the same repository and the same token. They then show the same expenses: a change is sent about 2 seconds after you make it, and the others get it when the app opens, and every 15 seconds while it\u2019s open.</p></details>
+  <details><summary>Is it private?</summary><p>There is no My Spending server and no tracking. The app contacts only GitHub (your private repository), and the sites that give exchange rates. Those see that someone opened this app, like any website you visit, but nothing about your money. Your GitHub token stays on this ${deviceName()}: it\u2019s never in backup files, exports or the synced data. Turn on two-factor sign-in for your GitHub account, and give the token access to the backup repository only.</p></details>
+  <details><summary>My Ledger and My Donation</summary><p>On Home, swipe the card (or tap a card behind it) to move between My Spending, My Ledger and My Donation. In My Donation you start a period and add what you give, in any currency. The total shows in ${esc(mainCur())} with its value in USD and IQD. End the period from Details: it\u2019s saved, and a new one starts.</p></details>
+  <details><summary>More than one iPhone or iPad</summary><p>Connect GitHub on each one (Settings \u203a GitHub sync) with the same repository and the same token, and keep the same version of the app on all of them. They then show the same expenses: a change is sent about 2 seconds after you make it, and the others get it when the app opens, and every 15 seconds while it\u2019s open.</p></details>
   <details><summary>Important: removing the app</summary><p>If you remove My Spending from the Home Screen, its data on that device is deleted too. Your GitHub copy, your other device and your backup files stay safe. To get everything back: add the app again, tap \u201cRestore from GitHub\u201d and paste your token.</p></details>
-  <details><summary>How do I restore my data?</summary><p>Settings \u203a Backup and sync \u203a Restore from a file, or connect GitHub and get your expenses from there.</p></details>
+  <details><summary>How do I restore my data?</summary><p>Settings \u203a Backup and sync \u203a Restore from a file, or connect GitHub and get your expenses from there. Only open backup files that you saved yourself.</p></details>
   <details><summary>Other currencies</summary><p>Tap the currency next to the amount when you add an expense. It\u2019s converted to your period\u2019s currency with the latest online rate, and you can type your own rate.</p></details>
   <details><summary>Periods</summary><p>A period runs until you end it (for example a month, or a trip). End it from Home \u203a Details: it\u2019s named by its dates unless you type a name. Past periods are in the Periods tab, where you can compare two of them, or open one and tap \u201cMake this the current period\u201d to add expenses to it again (the current one is saved).</p></details>
-  <details><summary>Updates</summary><p>When a new version is published, the app shows \u201cMy Spending was updated\u201d with a Reload button.</p></details></div>`;
+  <details><summary>Updates</summary><p>Settings \u203a Check for updates. It shows what is new and asks before it updates. Your data stays where it is.</p></details></div>`;
 
 /* ---------------- files: share, backup, restore, CSV ---------------- */
 async function shareFile(blob, name, type, alt) {
@@ -1914,7 +2103,9 @@ async function shareFile(blob, name, type, alt) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   return true;
 }
-const backupPayload = () => ({ app: 'My Spending', format: 2, version: VERSION, exportedAt: new Date().toISOString(), data: S });
+// what leaves this device (backup file, GitHub): your data, without this device's GitHub connection. The token is never part of the data.
+const forExport = st => Object.assign({}, st, { settings: Object.assign({}, st.settings, { gh: undefined }) });
+const backupPayload = () => ({ app: 'My Spending', format: 3, version: VERSION, exportedAt: new Date().toISOString(), data: forExport(S) });
 function backupNow() {
   const blob = new Blob([JSON.stringify(backupPayload())], { type: 'application/json' });
   shareFile(blob, `My Spending backup ${dateKey(Date.now())}.json`, 'application/json', 'text/plain').then(ok => {
@@ -1934,18 +2125,23 @@ function pickFile(accept, purpose) {
 function confirmRestore(data, source) {
   const n = countItems(data);
   if (!data.periods.length) { infoSheet('This backup is empty', 'It doesn\u2019t contain any periods or expenses.'); return; }
-  const first = data.periods[0].start, curN = countItems(S);
+  const first = data.periods[0].start, curN = countAll(S), more = [];
+  if (countDebts(data)) more.push(plural(countDebts(data), 'Ledger entry', 'Ledger entries'));
+  if (countGifts(data)) more.push(plural(countGifts(data), 'donation'));
   const c = data.periods.find(p => p.end == null) || data.periods[data.periods.length - 1];
   openSheet(`${head(source === 'gh' ? `Replace this ${deviceName()}\u2019s data with GitHub\u2019s?` : 'Restore this backup?')}
     <div class="stats in-sheet"><div><span class="k">Expenses</span><span class="v">${n.toLocaleString('en-US')}</span></div>
       <div><span class="k">Periods</span><span class="v">${data.periods.length}</span></div>
       <div><span class="k">Since</span><span class="v">${fMDY(first)}</span></div>
       <div><span class="k">Currency</span><span class="v">${esc(c.currency)}</span></div></div>
-    ${curN ? `<p class="warn">This replaces the ${plural(curN, 'expense')} now in the app${ghConnected() && source !== 'gh' ? ', on every device synced with GitHub' : ''}. You can undo right after.</p>` : ''}
+    ${more.length ? `<p class="fn center">Also in it: ${more.join(' and ')}.</p>` : ''}
+    ${curN ? `<p class="warn">This replaces everything now in the app (${plural(countItems(S), 'expense')})${ghConnected() && source !== 'gh' ? ', on every device synced with GitHub' : ''}. You can undo right after.</p>` : ''}
     <div class="sh-acts"><button class="btn${curN ? ' red' : ''}" data-act="restoreOk">${curN ? 'Replace my data' : 'Restore'}</button><button class="btn plain" data-act="close">Cancel</button></div>`, { kind: 'restore', data, source });
 }
+const MAX_FILE = 40 * 1024 * 1024;   // no real backup or export is this big; reading one could freeze the phone
 async function readRestore(file) {
   let text;
+  if (file.size > MAX_FILE) { infoSheet('That file is too big', 'A My Spending backup is much smaller. Pick the .json file you saved from the app.'); return; }
   try { text = await file.text(); } catch (e) { infoSheet('Couldn\u2019t read that file', 'Try picking it again.'); return; }
   let data;
   try { data = normalize(JSON.parse(text)); }
@@ -1954,34 +2150,37 @@ async function readRestore(file) {
 }
 // fromGitHub: the data is GitHub's copy, so nothing is marked as changed or deleted on this device
 function restoreData(data, fromGitHub = false) {
-  const hadData = countItems(S) > 0, before = snapshot();
+  const hadData = countAll(S) > 0, before = snapshot();
   const keepGh = S.settings.gh;
   closeAll();
   S = data;
-  // the GitHub connection belongs to this device, not to the backup
-  if (ghToken()) S.settings.gh = Object.assign({}, S.settings.gh, { owner: keepGh.owner, repo: keepGh.repo, path: keepGh.path, auto: keepGh.auto, lastAt: keepGh.lastAt, lastError: '' });
-  if (fromGitHub) { shadow = signatures(S); write(); }
+  // the GitHub connection belongs to this device: one written in a backup file is never used
+  S.settings.gh = Object.assign({}, keepGh, { lastError: '' });
+  if (fromGitHub) { shadow = signatures(S); write(true); }
   else persist();
   askPersistent();
   ui.tab = 'home'; ui.stack = [];
   render(); window.scrollTo(0, 0);
   if (hadData) withUndo('Backup restored', before); else toast('Backup restored');
+  loadRates();
 }
+// a name or note that starts like a formula gets a ' in front, so Excel and Numbers show it instead of running it
+const csvText = v => { const s = String(v == null ? '' : v); return /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
 function csvRows(periods) {
   const rows = [['Date', 'Period', 'Category', 'Note', 'Amount', 'Currency', 'Original amount', 'Original currency', 'Rate']];
   for (const p of periods.slice().sort((a, b) => a.start - b.start)) {
-    const title = pReportTitle(p);
+    const title = csvText(pReportTitle(p));
     for (const it of p.items.slice().sort((a, b) => a.ts - b.ts || a.c - b.c)) {
       const amt = zeroDec(p.currency) ? String(Math.round(it.amt / 100)) : (it.amt / 100).toFixed(2);
-      rows.push([dateKey(it.ts), title, catName(it.cat), it.note, amt, p.currency,
+      rows.push([dateKey(it.ts), title, csvText(catName(it.cat)), csvText(it.note), amt, p.currency,
         it.oc ? (zeroDec(it.oc) ? String(Math.round(it.oa / 100)) : (it.oa / 100).toFixed(2)) : '', it.oc || '', it.oc ? String(it.rate) : '']);
     }
   }
   return rows;
 }
-function csvExport(periods, name) {
+function csvExport(rows, name) {
   const cell = v => { const s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const csv = '\ufeff' + csvRows(periods).map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  const csv = '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
   shareFile(new Blob([csv], { type: 'text/csv' }), name, 'text/csv', 'text/plain');
 }
 
@@ -1999,6 +2198,7 @@ PAGES.backup = () => {
       <div class="row set"><span class="row-b"><span class="row-t">Last synced</span></span><span class="row-v">${g.lastAt ? whenText(g.lastAt) : 'Not yet'}</span></div>
       <div class="row set"><span class="row-b"><span class="row-t">Sync automatically</span><span class="row-s">When you open the app and after every change</span></span>${toggle(g.auto, 'ghAuto')}</div></div>
       ${err ? `<p class="warn">${esc(err)}</p>` : ''}
+      ${ghBroad() ? '<p class="warn">Your token is a \u201cclassic\u201d one: it can open every repository in your GitHub account. Safer: make a token for only this repository (Disconnect, then follow the steps to connect again), and delete the old one on GitHub.</p>' : ''}
       <div class="list mt">
       <button class="row set" data-act="ghSaveNow">${setIcon('refresh', 'linear-gradient(180deg,#4A515C,#24292F)')}<span class="row-b"><span class="row-t">Sync now</span></span>${chev()}</button>
       <button class="row set" data-act="ghRestore">${setIcon('restore', 'linear-gradient(180deg,#4A515C,#24292F)')}<span class="row-b"><span class="row-t">Replace this ${dev}\u2019s data with GitHub\u2019s</span></span>${chev()}</button>
@@ -2017,9 +2217,10 @@ PAGES.backup = () => {
  * One file in the user's private repository holds everything. Each device reads it, merges it with what it has
  * (newest change wins for each expense, period and category; deletions are remembered), and writes the result back.
  * The token stays on the device and is never put in the file. */
-const GH_API = 'https://api.github.com';
+const GH_API = 'https://api.github.com', GH_PUBLIC = -2;
 let ghTimer = null, ghRun = null, ghDirty = false, ghAgain = false;
 function ghToken() { try { return localStorage.getItem(TOKKEY) || ''; } catch (e) { return ''; } }
+const ghBroad = () => /^(ghp_|gho_)/.test(ghToken());
 function ghConnected() { return !!(S && ghToken() && S.settings.gh.owner && S.settings.gh.repo); }
 function b64utf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -2033,13 +2234,15 @@ function utf8b64(b64) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new TextDecoder('utf-8').decode(bytes);
 }
+// the only place the token is used: always sent to api.github.com, never to an address that comes from data
 async function ghFetch(path, opts = {}) {
   const headers = { Accept: opts.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', Authorization: 'Bearer ' + (opts.token || ghToken()), 'X-GitHub-Api-Version': '2022-11-28' };
   if (opts.body) headers['Content-Type'] = 'application/json';
   if (opts.etag) headers['If-None-Match'] = opts.etag;
-  return fetch(GH_API + path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: 'no-store' });
+  return fetch(GH_API + path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
 }
 function ghErrText(status) {
+  if (status === GH_PUBLIC) return 'Your backup repository is public now, so anyone could read it. Nothing was sent. On GitHub open the repository \u203a Settings \u203a Change visibility \u203a Private, then tap Sync now.';
   if (status === 401) return 'GitHub didn\u2019t accept the token. It may have expired or been deleted. Disconnect and connect again with a new token.';
   if (status === 403) return 'The token can\u2019t write to this repository. Give it Contents: Read and write for this repository.';
   if (status === 404) return 'Repository not found. Check the name, and that the token has access to it.';
@@ -2083,9 +2286,21 @@ async function ghGet(token, g = S.settings.gh, fresh = false) {
   ghCache = etag ? { key, etag, sha: j.sha || null, text } : null;
   return { data, sha: j.sha || null };
 }
+// the repository was private when you connected it; look again now and then, and stop if it became public
+let ghPrivateAt = 0;
+async function ghStillPrivate() {
+  if (Date.now() - ghPrivateAt < 6 * 3600e3) return;
+  const g = S.settings.gh;
+  let r;
+  try { r = await ghFetch(`/repos/${encodeURIComponent(g.owner)}/${encodeURIComponent(g.repo)}`); } catch (e) { throw ghErr(0); }
+  if (!r.ok) return;                         // a wrong token or name is reported by the next request
+  const info = await r.json().catch(() => null);
+  if (info && info.private === false) throw ghErr(GH_PUBLIC);
+  if (info && info.private === true) ghPrivateAt = Date.now();
+}
 async function ghPut(data, sha, token) {
   const g = S.settings.gh;
-  const body = { message: `My Spending ${deviceName()} ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`, content: b64utf8(JSON.stringify({ app: 'My Spending', format: 3, version: VERSION, exportedAt: new Date().toISOString(), data })) };
+  const body = { message: `My Spending ${deviceName()} ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`, content: b64utf8(JSON.stringify({ app: 'My Spending', format: 3, version: VERSION, exportedAt: new Date().toISOString(), data: forExport(data) })) };
   if (sha) body.sha = sha;
   let r;
   ghCache = null;                            // GitHub's copy is changing: read it in full next time
@@ -2096,15 +2311,18 @@ async function ghPut(data, sha, token) {
 /* merge two copies of the data: everything from both, the newest version of each thing, minus what was deleted */
 const SYNC_PERIOD_KEYS = ['name', 'start', 'end', 'currency', 'gaps', 'imp', 'u'];
 function mergeStates(L, R) {
-  const now = Date.now();
+  const now = nextStamp(L, R);
   const M = JSON.parse(JSON.stringify(L));            // this device's own settings stay as they are
-  const del = { i: {}, p: {}, c: {}, b: {}, e: {} };
-  for (const t of ['i', 'p', 'c', 'b', 'e']) for (const st of [L, R]) {
+  const del = blankDel();
+  for (const t of SYNC_TYPES) for (const st of [L, R]) {
     const src = (st.sync && st.sync.del && st.sync.del[t]) || {};
     for (const id of Object.keys(src)) del[t][id] = Math.max(del[t][id] || 0, src[id]);
   }
   const gone = (t, id, u) => del[t][id] != null && del[t][id] >= (u || 0);
   const newer = (a, b) => (b.u || 0) > (a.u || 0);
+  // A deleted period or book comes back when it holds something that was not deleted with it: the other device added or
+  // changed that without knowing. Nothing you wrote may disappear just because another device removed the place it is in.
+  const stays = (t, x, n) => { if (!gone(t, x.id, x.u)) return true; if (!n) return false; x.u = del[t][x.id] + 1; return true; };
   // categories (and their order: the device that changed the order last wins)
   const cats = new Map();
   for (const c of L.categories) cats.set(c.id, c);
@@ -2115,40 +2333,40 @@ function mergeStates(L, R) {
   M.categories = Array.from(cats.values()).filter(c => c.id === 'other' || !gone('c', c.id, c.u)).map(c => JSON.parse(JSON.stringify(c)));
   M.categories.sort((a, b) => pos(a.id) - pos(b.id));
   const catIds = new Set(M.categories.map(c => c.id));
-  // periods
-  const per = new Map();
-  const head = p => { const o = { id: p.id, items: [] }; for (const k of SYNC_PERIOD_KEYS) if (p[k] !== undefined) o[k] = JSON.parse(JSON.stringify(p[k])); return o; };
-  for (const p of L.periods) per.set(p.id, head(p));
-  for (const p of R.periods) { const l = per.get(p.id); if (!l || newer(l, p)) per.set(p.id, Object.assign(head(p), { currency: p.currency })); }
-  // expenses: newest version of each, in the period that version is in
-  const items = new Map();
-  for (const st of [L, R]) for (const p of st.periods) for (const it of p.items) {
-    const cur = items.get(it.id);
-    if (!cur || newer(cur.it, it)) items.set(it.id, { it, pid: p.id });
-  }
-  const periods = Array.from(per.values()).filter(p => !gone('p', p.id, p.u));
-  const pmap = new Map(periods.map(p => [p.id, p]));
-  for (const { it, pid } of items.values()) {
-    if (gone('i', it.id, it.u)) continue;
-    const p = pmap.get(pid);
-    if (!p) continue;
-    const c = JSON.parse(JSON.stringify(it));
-    if (!catIds.has(c.cat)) c.cat = 'other';        // its category was deleted on the other device
-    p.items.push(c);
-  }
-  periods.sort((a, b) => a.start - b.start);
-  // only one period can be the current one
-  const open = periods.filter(p => p.end == null);
-  if (open.length > 1) {
-    const full = open.filter(p => p.items.length);
-    const keep = (full.length ? full : open).slice().sort((a, b) => (full.length ? b.start - a.start : 0) || (b.u || 0) - (a.u || 0) || b.start - a.start)[0];
-    for (const p of open) {
-      if (p === keep) continue;
-      if (!p.items.length) { periods.splice(periods.indexOf(p), 1); del.p[p.id] = now; }
-      else { p.end = Math.max(p.start, ...p.items.map(i => i.ts)); p.u = now; }
+  // periods with their items: spending, then donations (which have no categories)
+  const mergePeriods = (Lp, Rp, tp, ti, cats2) => {
+    const per = new Map();
+    const head = p => { const o = { id: p.id, items: [] }; for (const k of SYNC_PERIOD_KEYS) if (p[k] !== undefined) o[k] = JSON.parse(JSON.stringify(p[k])); return o; };
+    for (const p of Lp) per.set(p.id, head(p));
+    for (const p of Rp) { const l = per.get(p.id); if (!l || newer(l, p)) per.set(p.id, Object.assign(head(p), { currency: p.currency })); }
+    // the newest version of each item, in the period that version is in
+    const items = new Map();
+    for (const list of [Lp, Rp]) for (const p of list) for (const it of p.items) {
+      const cur = items.get(it.id);
+      if (!cur || newer(cur.it, it)) items.set(it.id, { it, pid: p.id });
     }
-  }
-  M.periods = periods;
+    for (const { it, pid } of items.values()) {
+      if (gone(ti, it.id, it.u)) continue;
+      const c = JSON.parse(JSON.stringify(it));
+      if (cats2 && !cats2.has(c.cat)) c.cat = 'other';        // its category was deleted on the other device
+      per.get(pid).items.push(c);
+    }
+    const periods = Array.from(per.values()).filter(p => stays(tp, p, p.items.length)).sort((a, b) => a.start - b.start);
+    // only one period can be the current one
+    const open = periods.filter(p => p.end == null);
+    if (open.length > 1) {
+      const full = open.filter(p => p.items.length);
+      const keep = (full.length ? full : open).slice().sort((a, b) => (full.length ? b.start - a.start : 0) || (b.u || 0) - (a.u || 0) || b.start - a.start)[0];
+      for (const p of open) {
+        if (p === keep) continue;
+        if (!p.items.length) { periods.splice(periods.indexOf(p), 1); del[tp][p.id] = now; }
+        else { p.end = p.items.reduce((m, i) => Math.max(m, i.ts), p.start); p.u = now; }
+      }
+    }
+    return periods;
+  };
+  M.periods = mergePeriods(L.periods, R.periods, 'p', 'i', catIds);
+  M.don = { periods: mergePeriods(L.don ? L.don.periods : [], R.don ? R.don.periods : [], 'd', 'g', null) };
   // the Ledger: newest version of each book and entry; an entry goes with its book
   const lb = new Map(), le = new Map();
   for (const st of [L, R]) {
@@ -2156,9 +2374,10 @@ function mergeStates(L, R) {
     for (const b of g.books || []) { const c = lb.get(b.id); if (!c || newer(c, b)) lb.set(b.id, b); }
     for (const e of g.entries || []) { const c = le.get(e.id); if (!c || newer(c, e)) le.set(e.id, e); }
   }
-  const books = Array.from(lb.values()).filter(b => !gone('b', b.id, b.u)).sort((a, b) => (a.c || 0) - (b.c || 0));
-  const bset = new Set(books.map(b => b.id));
-  M.ledger = { books: books.map(b => JSON.parse(JSON.stringify(b))), entries: Array.from(le.values()).filter(e => bset.has(e.b) && !gone('e', e.id, e.u)).map(e => JSON.parse(JSON.stringify(e))) };
+  const entries = Array.from(le.values()).filter(e => lb.has(e.b) && !gone('e', e.id, e.u)).map(e => JSON.parse(JSON.stringify(e)));
+  const used = new Set(entries.map(e => e.b));
+  const books = Array.from(lb.values()).map(b => JSON.parse(JSON.stringify(b))).filter(b => stays('b', b, used.has(b.id) ? 1 : 0)).sort((a, b) => (a.c || 0) - (b.c || 0));
+  M.ledger = { books, entries };
   // settings shared by all devices (card color, main currency, favorites, your exchange rates)
   const ls = (L.sync && L.sync.setU) || 0, rs = (R.sync && R.sync.setU) || 0;
   if (rs > ls) for (const k of SHARED_SETTINGS) if (R.settings[k] !== undefined) M.settings[k] = JSON.parse(JSON.stringify(R.settings[k]));
@@ -2170,13 +2389,15 @@ function ledgerSig(st) {
   const g = st.ledger || { books: [], entries: [] }, by = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   return [g.books.map(b => [b.id, b.u || 0, b.name, b.col, b.end || 0]).sort(by), g.entries.map(e => [e.id, e.u || 0, e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]).sort(by)];
 }
+function periodsSig(list) {
+  const items = [], by = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const per = list.map(p => { for (const it of p.items) items.push([it.id, p.id, it.u || 0, it.amt, it.cat || '', it.note, it.ts, it.oc || '', it.oa || 0, it.fx ? [it.fx.m, it.fx.usd, it.fx.iqd] : 0]); return [p.id, p.u || 0, p.name, p.start, p.end, p.currency, p.gaps || null]; });
+  return [per.sort(by), items.sort(by)];
+}
 function syncSig(st) {
-  const items = [];
-  const per = st.periods.map(p => { for (const it of p.items) items.push([it.id, p.id, it.u || 0, it.amt, it.cat, it.note, it.ts, it.oc || '', it.oa || 0, it.fx ? [it.fx.m, it.fx.usd, it.fx.iqd] : 0]); return [p.id, p.u || 0, p.name, p.start, p.end, p.currency, p.gaps || null]; }).sort();
-  items.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const del = {};
-  for (const t of ['i', 'p', 'c', 'b', 'e']) del[t] = Object.keys((st.sync && st.sync.del[t]) || {}).sort().map(k => [k, st.sync.del[t][k]]);
-  return JSON.stringify([ledgerSig(st), per, items, st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
+  for (const t of SYNC_TYPES) del[t] = Object.keys((st.sync && st.sync.del[t]) || {}).sort().map(k => [k, st.sync.del[t][k]]);
+  return JSON.stringify([ledgerSig(st), periodsSig(st.periods), periodsSig(st.don ? st.don.periods : []), st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
 }
 // put merged data in place (not a local edit: nothing gets new change times)
 function applyMerged(M) {
@@ -2195,11 +2416,16 @@ function ghSync() {
   if (ghRun) { ghAgain = true; return ghRun; }
   if (navigator.onLine === false) { ghDirty = true; return Promise.resolve(false); }
   ghDirty = false;
+  // erased, disconnected or connected to something else while waiting for GitHub: then its answer is not used any more
+  const tok = ghToken(), same = () => ghToken() === tok;
   ghRun = (async () => {
     const hadError = !!S.settings.gh.lastError;
     try {
+      await ghStillPrivate();
       for (let attempt = 0; ; attempt++) {
+        if (!same()) return false;
         const { data: remote, sha } = await ghGet(undefined, undefined, attempt > 0);
+        if (!same()) return false;
         const merged = remote ? mergeStates(S, remote) : S;
         const sig = syncSig(merged);
         if (remote && sig !== syncSig(S)) applyMerged(merged);
@@ -2209,11 +2435,13 @@ function ghSync() {
         }
         break;
       }
+      if (!same()) return false;
       S.settings.gh.lastAt = Date.now(); S.settings.gh.lastError = '';
       write();
       if (hadError || (topPage() && topPage().page === 'backup')) refresh();
       return true;
     } catch (e) {
+      if (!same()) return false;
       ghDirty = true;
       // being offline is normal: try again later without alarming anyone
       if (e.status !== 0) { S.settings.gh.lastError = e.message || String(e); write(); refresh(); }
@@ -2249,10 +2477,10 @@ PAGES.github = () => {
   const g = S.settings.gh;
   const steps = `<div class="steps">
     <div class="stp"><span class="n">1</span><div class="tx"><b>Create a private repository</b> on GitHub named <span class="nowrap">${esc(g.repo)}</span>. Choose <b>Private</b>.
-      <small>Only you can see it. Already made one on your other device? Skip this step.</small><a class="lk" href="https://github.com/new" target="_blank" rel="noopener">Open GitHub ${ic('ext', 14, 2.2)}</a></div></div>
+      <small>Only you can see it. Already made one on your other device? Skip this step.</small><a class="lk" href="https://github.com/new" target="_blank" rel="noopener noreferrer">Open GitHub ${ic('ext', 14, 2.2)}</a></div></div>
     <div class="stp"><span class="n">2</span><div class="tx"><b>Create a token</b> for that repository only.
       <small>Repository access: Only select repositories \u203a ${esc(g.repo)}. Permissions: Contents \u203a Read and write. Expiration: No expiration (or the longest you like). Using the same token on all your devices is fine.</small>
-      <a class="lk" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Open token page ${ic('ext', 14, 2.2)}</a></div></div>
+      <a class="lk" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Open token page ${ic('ext', 14, 2.2)}</a></div></div>
     <div class="stp"><span class="n">3</span><div class="tx"><b>Paste the token here</b>
       <input id="ghTok" class="field mono" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_\u2026">
       <span class="mini-l">Repository name</span><input id="ghRepo" class="field mono" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(g.repo)}"></div></div></div>`;
@@ -2264,29 +2492,32 @@ let ghPending = null;
 async function ghConnect() {
   const tok = ($('#ghTok').value || '').trim(), repo = ($('#ghRepo').value || '').trim();
   if (!tok) { toast('Paste the token first'); return; }
-  if (!/^[\w.-]{1,100}$/.test(repo)) { toast('Check the repository name'); return; }
+  if (!/^[\w.-]{10,1000}$/.test(tok)) { toast('That doesn\u2019t look like a GitHub token. Copy it again from GitHub.'); return; }
+  if (!okRepo(repo)) { toast('Check the repository name'); return; }
   const entry = openSheet(`${head('Connecting to GitHub\u2026')}<div class="spinner"></div>`, { kind: 'gh' });
   const fail = (t, x) => { if (entry.alive) entry.el.innerHTML = `${head(t, x)}<div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`; };
   try {
     let r = await ghFetch('/user', { token: tok });
     if (r.status === 401) return fail('The token didn\u2019t work', 'Copy it again from GitHub and paste the whole token.');
     if (!r.ok) return fail('Couldn\u2019t connect', ghErrText(r.status));
-    const owner = (await r.json()).login;
+    const owner = String((await r.json()).login || '');
+    if (!GH_OWNER.test(owner)) return fail('Couldn\u2019t connect', 'GitHub didn\u2019t say whose token this is. Try again.');
     r = await ghFetch(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { token: tok });
     if (r.status === 404) return fail('Repository not found', `Check that \u201c${esc(owner)}/${esc(repo)}\u201d exists and that the token was given access to it.`);
     if (!r.ok) return fail('Couldn\u2019t connect', ghErrText(r.status));
     const info = await r.json();
-    if (!info.private) return fail('This repository is public', 'Anyone could see your expenses. On GitHub, open the repository \u203a Settings \u203a Change visibility \u203a Private, then connect again.');
+    if (info.private !== true) return fail('This repository is public', 'Anyone could see your expenses. On GitHub, open the repository \u203a Settings \u203a Change visibility \u203a Private, then connect again.');
     // what's already on GitHub decides what to ask
     let existing = null;
     try { existing = (await ghGet(tok, { owner, repo, path: S.settings.gh.path })).data; }
     catch (e) { return fail('Couldn\u2019t check the repository', esc(e.message)); }
     const dev = deviceName();
-    if (existing && countItems(existing) > 0) {
+    ghPrivateAt = Date.now();
+    if (existing && countAll(existing) > 0) {
       ghPending = { tok, owner, repo, data: existing };
-      const n = countItems(existing), mine = countItems(S);
+      const n = countItems(existing), mine = countAll(S);
       if (entry.alive) entry.el.innerHTML = mine
-        ? `${head('GitHub already has expenses', `${plural(n, 'expense')} in ${plural(existing.periods.length, 'period')}. This ${dev} has ${plural(mine, 'expense')}.`)}
+        ? `${head('GitHub already has expenses', `${plural(n, 'expense')} in ${plural(existing.periods.length, 'period')}. This ${dev} has ${plural(countItems(S), 'expense')}.`)}
           <div class="sh-acts"><button class="btn" data-act="ghUseRemote" data-mode="merge">Combine both</button>
           <button class="btn plain" data-act="ghUseRemote" data-mode="replace">Use only GitHub\u2019s</button>
           <button class="btn plain" data-act="close">Cancel</button></div>
@@ -2697,7 +2928,7 @@ function buildRows(a) {
     let code = a.col.currency >= 0 ? toAscii(r[a.col.currency]).trim().toUpperCase() : '';
     if (!okCode(code)) code = (a.col.currency < 0 && curInAmount(r[a.col.amount])) || a.fileCur;
     const cents = zeroDec(code) ? Math.round(v) * 100 : Math.round(v * 100);
-    if (!(cents > 0)) { bad++; return; }
+    if (!(cents > 0) || cents > MAX_AMT) { bad++; return; }
     const cat = a.col.category >= 0 ? String(r[a.col.category] || '').replace(BIDI, '').trim().replace(/\s+/g, ' ').slice(0, 30) : '';
     const txt = c => (c >= 0 ? String(r[c] || '').replace(BIDI, '').trim().replace(/\s+/g, ' ') : '');
     const note = (txt(a.col.note) || txt(a.col.note2)).slice(0, 120);
@@ -2778,7 +3009,7 @@ function importPlan() {
   const a = importState;
   const b = buildRows(a);
   const byName = new Map(S.categories.map(c => [c.name.toLowerCase(), c]));
-  const newCats = [], seenNew = new Set(), existing = new Set(), catCount = {};
+  const newCats = [], seenNew = new Set(), existing = new Set(), catCount = Object.create(null);   // keyed by names from the file
   for (const r of b.rows) {
     const k = r.cat.toLowerCase();
     catCount[k] = (catCount[k] || 0) + 1;
@@ -2827,6 +3058,7 @@ async function importFile(file) {
     if (entry.alive) entry.el.innerHTML = fail('This is a spreadsheet file', 'In your old app choose to export as CSV. Or open this file in Numbers or Excel and export it as CSV, then import that.');
     return;
   }
+  if (file.size > MAX_FILE) { if (entry.alive) entry.el.innerHTML = fail('That file is too big', 'Export a shorter range of dates from your old app and try again.'); return; }
   let rows;
   try {
     rows = isPdf ? await pdfRows(file) : parseCSV(await readText(file));
@@ -2834,10 +3066,11 @@ async function importFile(file) {
     if (entry.alive) entry.el.innerHTML = fail('Couldn\u2019t read that file', esc(e && e.message && /PDF reader/.test(e.message) ? e.message : isPdf ? 'This PDF has no readable text (it may be a scan or a photo), or it\u2019s protected. Try exporting CSV from your old app.' : 'Make sure it\u2019s a CSV file.'));
     return;
   }
-  const a = analyze(rows, name);
+  let a = null;
+  try { a = analyze(rows, name); } catch (e) { console.error(e); }
   if (!a || a.error) {
     if (entry.alive) entry.el.innerHTML = `${head('No expenses found', a && a.error === 'amount' ? 'I found dates but no amounts in this file.' : a && a.error === 'date' ? 'I couldn\u2019t find a column with dates in this file.' : 'The file looks empty.')}
-      <p class="fn">If you send this file to me (Claude) in our chat, I can adjust the import for it.</p><div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
+      <p class="fn">Try exporting it as CSV with a date and an amount on every row.</p><div class="sh-acts"><button class="btn" data-act="close">OK</button></div>`;
     return;
   }
   importState = a;
@@ -3001,8 +3234,7 @@ function daysPdf(rows, code) {
   return days;
 }
 // bars for a list of days: one bar a day, a week, or a month, depending on how many days there are
-function chartPdf(list, dayMap, code, avg) {
-  const accent = (CARD_HEX[S.settings.cardColor] || CARD_HEX.sapphire)[1];
+function chartPdf(list, dayMap, code, avg, accent = (CARD_HEX[S.settings.cardColor] || CARD_HEX.sapphire)[1]) {
   const bar = (label, v) => ({ label, value: v, full: money(v, code, { avg: true }), short: compact(v, code), color: accent });
   const days = list.length;
   if (days <= 31) {
@@ -3170,8 +3402,15 @@ function refreshIqd(force = false) {
       } catch (e) { /* try the next source */ }
     }
     throw new Error('offline');
-  })().finally(() => { iqdJob = null; });
+  })().finally(() => { iqdJob = null; donFill(); });     // without a market rate, the online one is used
   return iqdJob;
+}
+// get the exchange rates that are missing or old, quietly; the open screen shows them when they arrive
+function loadRates() {
+  if (!S || !S.periods.length) return;
+  if (S.settings.rateAuto) refreshRates().catch(() => {});
+  const had = S.settings.iqd;
+  refreshIqd().then(q => { if (q !== had && (ui.deck !== 'spend' || (topPage() && ['book', 'don'].includes(topPage().page)))) refresh(); }).catch(() => {});
 }
 const iqdMarket = () => { const q = S.settings.iqd; return q && q.mid > 0 ? q.mid : 0; };
 const iqdMine = () => { const v = +S.settings.iqdMine; return v >= 100 ? v : 0; };
@@ -3279,8 +3518,10 @@ const PERSON_CARDS = [['card', 'Card', 'A colored card with both sides and the n
 const SWAP_ANIMS = [['rise', 'Rise', 'The card behind comes to the front'], ['slide', 'Slide', 'The new card slides in from the side'], ['flip', 'Flip', 'The new card flips down into place'], ['fade', 'Fade', 'A soft fade'], ['off', 'Off', 'No animation']];
 const curLines = (lines, sep = '<br>') => lines.length ? lines.map(([c, k]) => `${money(c, k)} <i>${esc(k)}</i>`).join(sep) : '<span class="none">Nothing</span>';
 
-/* ---- the Ledger card on Home (behind the spending card, or one swipe away) ---- */
-const ledgerCls = (col = S.settings.ledgerColor) => (col === 'black' ? 'k-ink' : `k-${col}`) + (lightCard(col) ? ' lt-card' : '');
+/* ---- the Ledger card on Home ---- */
+// the classes of a card color, for the Ledger and Donation cards (which can also be black)
+const inkCls = col => (col === 'black' ? 'k-ink' : `k-${col}`) + (lightCard(col) ? ' lt-card' : '');
+const ledgerCls = (col = S.settings.ledgerColor) => inkCls(col);
 function ledgerNet() {
   const t = ledgerAll(), net = t.getU - t.giveU;
   return { t, net, cls: net >= 0.005 ? 'g' : net <= -0.005 ? 'r' : 'z', label: net >= 0.005 ? 'You will get back' : net <= -0.005 ? 'You will give back' : 'All even' };
@@ -3293,58 +3534,6 @@ function ledgerCardHTML(opts = {}) {
     <span class="lg1 ${cls}"><span class="k">${label}</span><span class="v">${usdStr(net)}<small>USD</small></span></span>
     <span class="lg2f">All your books together, in US dollars</span></${tag}>`;
 }
-function peekHTML(which, p, st) {
-  if (which === 'ledger') {
-    const { net, label, cls } = ledgerNet();
-    return `<button class="pk ${ledgerCls()}" data-act="ledgerSwap" aria-label="Open my ledger"><span class="pk-in"><span class="pk-lo"><b>my</b>ledger</span><span class="pk-r ${cls}"><small>${label.toLowerCase()}</small>${usdStr(net)} USD</span></span></button>`;
-  }
-  const c = S.settings.cardColor;
-  return `<button class="pk k-${c}${lightCard(c) ? ' lt-card' : ''}" data-act="ledgerSwap" aria-label="Back to my spending"><span class="pk-in"><span class="pk-lo"><b>my</b>spending</span><span class="pk-r"><small>total spent</small>${money(st.total, p.currency)} ${esc(p.currency)}</span></span></button>`;
-}
-function homeCards(p, st, onLedger) {
-  const spend = mainCardHTML(p, { st, act: 'openPeriod', details: true });
-  if (S.settings.ledgerOpen === 'swipe') {
-    return `<div class="mcw pgw"><div class="pager" id="pager">${spend}${ledgerCardHTML({ act: 'ledgerCard' })}</div>
-      <div class="dots" aria-hidden="true"><i${onLedger ? '' : ' class="on"'}></i><i${onLedger ? ' class="on"' : ''}></i></div></div>`;
-  }
-  return `<div class="mcw wst">${onLedger ? peekHTML('spend', p, st) + ledgerCardHTML({ act: 'ledgerCard' }) : peekHTML('ledger', p, st) + spend}</div>`;
-}
-let pagerT = null, swapFx = false;
-// after each render: put the swipe pager on the card that is showing, and switch when a swipe ends on the other one
-function ledgerAfter() {
-  const pg = document.getElementById('pager');
-  if (pg) {
-    pg.scrollLeft = ui.ledger ? pg.scrollWidth : 0;
-    pg.addEventListener('scroll', () => {
-      clearTimeout(pagerT);
-      pagerT = setTimeout(() => {
-        const max = pg.scrollWidth - pg.clientWidth;
-        if (max <= 0 || !pg.isConnected) return;
-        const on = pg.scrollLeft > max / 2;
-        if (on !== !!ui.ledger) { ui.ledger = on; swapFx = true; render(); }
-      }, 140);
-    }, { passive: true });
-  }
-  if (swapFx) { swapFx = false; playSwap(); }
-}
-// the move between the spending card and the Ledger (Settings > My Ledger > Switch animation)
-function playSwap() {
-  const k = S.settings.swapAnim;
-  if (k === 'off' || reduceMotion() || !document.body.animate) return;
-  const ease = 'cubic-bezier(.2,.8,.2,1)';
-  const front = $('#view .h-card .wst > .mc'), pk = $('#view .h-card .wst > .pk');
-  if (front) {
-    const kf = k === 'slide' ? [{ transform: 'translateX(70px)', opacity: 0 }, { transform: 'none', opacity: 1 }]
-      : k === 'flip' ? [{ transform: 'perspective(900px) rotateX(72deg)', transformOrigin: '50% 0', opacity: 0 }, { transform: 'perspective(900px) rotateX(0deg)', transformOrigin: '50% 0', opacity: 1 }]
-      : k === 'fade' ? [{ opacity: 0 }, { opacity: 1 }]
-      : [{ transform: 'translateY(-46px) scale(.93)', opacity: .55 }, { transform: 'none', opacity: 1 }];
-    front.animate(kf, { duration: k === 'flip' ? 540 : 440, easing: ease });
-    if (pk) pk.animate(k === 'rise' ? [{ transform: 'translateY(46px) scale(1.04)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 90, easing: ease, fill: 'backwards' });
-  }
-  $$('#view .hgrid > :not(.h-card)').forEach((n, i) => n.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 90 + i * 45, easing: ease, fill: 'backwards' }));
-  const h = $('#view header.lt');
-  if (h) h.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
-}
 function rateLine() {
   const q = S.settings.iqd, m = iqdRate(), mc = S.settings.mainCurrency;
   const parts = [];
@@ -3354,7 +3543,7 @@ function rateLine() {
 }
 function ledgerHome(p, st) {
   let h = largeHeader('Ledger', iconBtn('newBook', 'plus', 'New book'));
-  let g = `<div class="h-card">${homeCards(p, st, true)}</div><div class="h-tiles">${rateLine()}</div>`;
+  let g = `<div class="h-card">${homeCards(p, st)}</div><div class="h-tiles">${rateLine()}</div>`;
   const books = sortedBooks(), ended = endedBooks(), newPill = `<button class="pill" data-act="newBook">${ic('plus', 15, 2.4)}New book</button>`;
   let c = '';
   if (books.length) c += secHead('Books', newPill) + booksHTML(books);
@@ -3459,7 +3648,7 @@ PAGES.book = pg => {
 };
 function rateNote() {
   const q = S.settings.iqd;
-  return footNote(`USD totals use today\u2019s rates.${iqdMine() ? ` Dinar: 1 USD = ${rateFmt(iqdMine())} IQD, your own rate.` : q && q.mid ? ` Dinar: 1 USD = ${rateFmt(q.mid)} IQD, market rate from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener">IQWealth (iraqsm.com)</a>.` : ''}`);
+  return footNote(`USD totals use today\u2019s rates.${iqdMine() ? ` Dinar: 1 USD = ${rateFmt(iqdMine())} IQD, your own rate.` : q && q.mid ? ` Dinar: 1 USD = ${rateFmt(q.mid)} IQD, market rate from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener noreferrer">IQWealth (iraqsm.com)</a>.` : ''}`);
 }
 function debtRow(e, b) {
   const out = e.dir === 'out', l = left(e), done = !(l > 0), nm = esc(b.name);
@@ -3683,14 +3872,14 @@ function iqdInfoHTML() {
   return `${grab}<div class="sh-head"><h2>Dinar rate</h2><p>IQD always goes through the US dollar.</p></div>
     <div class="pb"><div class="k">${mine ? 'Your rate' : mk ? 'Market rate, Baghdad' : 'Dinar rate'}</div><div class="v">${m ? rateFmt(m) : '\u2013'}<small>IQD</small></div>
       <div class="s">${mine ? `for 1 USD${mk ? ` \u00b7 market rate ${rateFmt(mk)}` : ''}` : mk ? `for 1 USD${q.pub ? ` \u00b7 published ${fDay(q.pub)}` : ''}` : 'Not loaded yet'}</div></div>
-    <p class="fn">${mk ? `Data from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener">IQWealth (iraqsm.com)</a>, checked ${ago(q.at)}.${q.off ? ` Official rate: ${nfmt(q.off)}.` : ''}` : 'The app gets the market rate from IQWealth (iraqsm.com) when you are online.'} ${mine ? 'Your rate is used instead, in the Ledger and for expenses paid in cash.' : 'Used in the Ledger and for expenses paid in cash.'}</p>
+    <p class="fn">${mk ? `Data from <a href="https://iraqsm.com/fx" target="_blank" rel="noopener noreferrer">IQWealth (iraqsm.com)</a>, checked ${ago(q.at)}.${q.off ? ` Official rate: ${nfmt(q.off)}.` : ''}` : 'The app gets the market rate from IQWealth (iraqsm.com) when you are online.'} ${mine ? 'Your rate is used instead, in the Ledger and for expenses paid in cash.' : 'Used in the Ledger and for expenses paid in cash.'}</p>
     <p class="gl">Your rate</p><div class="list">${iqdMineRow()}</div>
-    <p class="gl">Iraqi card</p><div class="list"><div class="row"><span class="row-b"><span class="row-t">1 USD on the Iraqi card</span><span class="row-s">For expenses saved with \u201cIraqi card\u201d</span></span><input id="cardRate" class="field rate-in" type="text" inputmode="decimal" value="${S.settings.cardRate}" aria-label="IQD for 1 USD on the Iraqi card"><span class="row-v">IQD</span></div></div>
+    <p class="gl">Iraqi card</p><div class="list"><div class="row"><span class="row-b"><span class="row-t">1 USD on the Iraqi card</span><span class="row-s">For expenses saved with \u201cIraqi card\u201d</span></span><input id="cardRate" class="field rt-in" type="text" inputmode="decimal" value="${S.settings.cardRate}" aria-label="IQD for 1 USD on the Iraqi card"><span class="row-v">IQD</span></div></div>
     <div class="sh-acts"><button class="btn" data-act="saveCardRate">Save</button><button class="btn sec" data-act="iqdRefresh">${ic('refresh', 17, 2.4)}Check the market rate now</button></div>`;
 }
 function iqdMineRow() {
   const mine = iqdMine(), mk = iqdMarket();
-  return `<div class="row wrap"><span class="row-b"><span class="row-t">1 USD = your rate</span><span class="row-s">${mine ? 'In use instead of the market rate. Clear it to go back.' : 'If IQWealth is down or wrong. Leave it empty to use the market rate.'}</span></span><input id="iqdMine" class="field rate-in" type="text" inputmode="decimal" value="${mine || ''}" placeholder="${mk ? rateFmt(mk) : 'e.g. 1,690'}" aria-label="Your IQD for 1 USD"><span class="row-v">IQD</span></div>`;
+  return `<div class="row wrap"><span class="row-b"><span class="row-t">1 USD = your rate</span><span class="row-s">${mine ? 'In use instead of the market rate. Clear it to go back.' : 'If IQWealth is down or wrong. Leave it empty to use the market rate.'}</span></span><input id="iqdMine" class="field rt-in" type="text" inputmode="decimal" value="${mine || ''}" placeholder="${mk ? rateFmt(mk) : 'e.g. 1,690'}" aria-label="Your IQD for 1 USD"><span class="row-v">IQD</span></div>`;
 }
 // Settings > Exchange rates: the Iraqi dinar market rate, and your own rate for when IQWealth is down
 function iqdRatesHTML() {
@@ -3713,12 +3902,13 @@ function openPicker(title, sub, list, cur, act) {
   openSheet(`${grab}<div class="sh-head"><h2>${title}</h2><p>${sub}</p></div><div class="list">${list.map(([k, n, d]) => `<button class="row set" data-act="${act}" data-v="${k}"><span class="row-b"><span class="row-t">${n}</span><span class="row-s">${d}</span></span>${cur === k ? `<span class="okk">${ic('check', 18, 2.8)}</span>` : ''}</button>`).join('')}</div>
     <div class="sh-acts"><button class="btn plain" data-act="close">Close</button></div>`, { cls: 'lsh', kind: 'pick' });
 }
-PAGES.ledgerColor = () => {
-  const lc = S.settings.ledgerColor;
-  return navBar('') + bigTitle('Ledger card color') + `<div class="mcw">${ledgerCardHTML()}</div>
-    <div class="ccg">${LEDGER_COLORS.map(([k, n]) => `<button class="ccc" data-act="setLedgerColor" data-c="${k}" aria-pressed="${lc === k}"><span class="mini ${k === 'black' ? 'k-ink' : 'k-' + k}"><span class="holo"></span><span class="mini-lo">my<br>ledger</span></span>
-      <span class="ccn"><span>${n}</span>${lc === k ? `<span class="ck">${ic('check', 17, 2.8)}</span>` : ''}</span></button>`).join('')}</div>` + footNote('Changes the Ledger card on Home.');
-};
+// the color page of the Ledger card and of the Donation card
+function inkColorPage(title, preview, word, cur, act, note) {
+  return navBar('') + bigTitle(title) + `<div class="mcw">${preview}</div>
+    <div class="ccg">${LEDGER_COLORS.map(([k, n]) => `<button class="ccc" data-act="${act}" data-c="${k}" aria-pressed="${cur === k}"><span class="mini ${k === 'black' ? 'k-ink' : 'k-' + k}"><span class="holo"></span><span class="mini-lo">my<br>${word}</span></span>
+      <span class="ccn"><span>${n}</span>${cur === k ? `<span class="ck">${ic('check', 17, 2.8)}</span>` : ''}</span></button>`).join('')}</div>` + footNote(note);
+}
+PAGES.ledgerColor = () => inkColorPage('Ledger card color', ledgerCardHTML(), 'ledger', S.settings.ledgerColor, 'setLedgerColor', 'Changes the Ledger card on Home.');
 /* ---- themes: pick one, remove the ones you don't want ---- */
 PAGES.themes = () => {
   const st = S.settings, hid = st.hiddenLooks || [];
@@ -3730,7 +3920,6 @@ PAGES.themes = () => {
     + (hid.length ? groupLabel('Removed') + `<div class="list">${LOOKS.filter(l => hid.includes(l[0])).map(l => row(l, true)).join('')}</div>` : '');
 };
 const LEDGER_A = {
-  ledgerSwap() { ui.ledger = !ui.ledger; swapFx = true; render(); },
   ledgerCard() { openLedgerSummary(); },
   newBook(el) { openBookSheet(null, !!(el && el.dataset.from === 'debt')); },
   editBook(el) { const b = bookById(el.dataset.id); if (b) openBookSheet(b); },
@@ -3750,11 +3939,11 @@ const LEDGER_A = {
   settle(el) { const e = entryById(el.dataset.id); if (e) openSettle(e); },
   settleAll(el) { settleAll(el.dataset.id); },
   settlePart(el) { settlePart(el.dataset.id); },
-  ledgerOpen(el) { S.settings.ledgerOpen = el.dataset.v === 'swipe' ? 'swipe' : 'behind'; write(); refresh(); toast(S.settings.ledgerOpen === 'swipe' ? 'Swipe your spending card to reach the Ledger.' : 'Tap the card behind your spending card to open the Ledger.'); },
+  ledgerOpen(el) { S.settings.ledgerOpen = el.dataset.v === 'swipe' ? 'swipe' : 'behind'; write(); refresh(); toast(S.settings.ledgerOpen === 'swipe' ? 'Swipe the card on Home to move between your three cards.' : 'Tap a card behind to bring it to the front.'); },
   ledgerLookPick() { openPicker('Books look', 'How your books show in the Ledger.', LEDGER_LOOKS, S.settings.ledgerLook, 'setLedgerLook'); },
   personCardPick() { openPicker('Person card', 'The card at the top of each person\u2019s page.', PERSON_CARDS, S.settings.personCard, 'setPersonCard'); },
   setPersonCard(el) { S.settings.personCard = el.dataset.v; write(); closeSheet(); refresh(); toast(`Person card: ${nameOf(PERSON_CARDS, el.dataset.v)}`); },
-  swapAnimPick() { openPicker('Switch animation', 'When you move between your spending card and the Ledger.', SWAP_ANIMS, S.settings.swapAnim, 'setSwapAnim'); },
+  swapAnimPick() { openPicker('Switch animation', 'When you move between the cards on Home.', SWAP_ANIMS, S.settings.swapAnim, 'setSwapAnim'); },
   setSwapAnim(el) { S.settings.swapAnim = el.dataset.v; write(); closeSheet(); refresh(); toast(`Switch animation: ${nameOf(SWAP_ANIMS, el.dataset.v)}`); },
   setLedgerLook(el) { S.settings.ledgerLook = el.dataset.v; write(); closeSheet(); refresh(); toast(`Books look: ${(LEDGER_LOOKS.find(l => l[0] === el.dataset.v) || ['', ''])[1]}`); },
   ledgerColor() { go('ledgerColor'); },
@@ -3767,7 +3956,7 @@ const LEDGER_A = {
     el.classList.add('busy'); el.innerHTML = '<span class="spin" aria-hidden="true"></span>Checking\u2026';
     refreshIqd(true).then(() => setTimeout(() => {
       if (!el.isConnected) { iqdManual = false; refresh(); return; }
-      el.classList.remove('busy'); el.classList.add('ok'); el.innerHTML = `<span class="okc" aria-hidden="true">${ic('check', 15, 3.2)}</span>Updated`;
+      el.classList.remove('busy'); el.classList.add('ok'); el.innerHTML = `<span class="okd" aria-hidden="true">${ic('check', 15, 3.2)}</span>Updated`;
       setTimeout(() => { iqdManual = false; redrawIqd(); refresh(); }, 1100);
     }, Math.max(0, 700 - (Date.now() - t0)))).catch(() => {
       iqdManual = false;
@@ -3795,6 +3984,234 @@ const LEDGER_A = {
   themes() { go('themes'); },
   lookHide(el) { const h = S.settings.hiddenLooks || (S.settings.hiddenLooks = []); if (!h.includes(el.dataset.v)) h.push(el.dataset.v); write(); refresh(); },
   lookShow(el) { S.settings.hiddenLooks = (S.settings.hiddenLooks || []).filter(k => k !== el.dataset.v); write(); refresh(); }
+};
+
+/* ---------------- My Donation ----------------
+ * S.don = { periods: [...] }, the same shape as the spending periods in 01-data.js, but its items have no category:
+ *   { id, amt (cents, in the period's currency), note, ts (noon), c, u, oc?, oa?, rate? (given in another currency),
+ *     fx? (its value in USD and IQD when it was saved) }
+ * It works like spending: one period is open, ending it saves it and starts a new one, and any past one can be opened again. */
+const donPeriods = () => DON().periods;
+const donCur = () => openOf(donPeriods()) || null;
+const donPast = () => donPeriods().filter(p => p.end != null).sort((a, b) => b.start - a.start);
+
+// what a period adds up to: in its own currency, in USD and IQD (each donation at the rate of its day), and by the currency given
+function donSums(p) {
+  let total = 0, usd = 0, iqd = 0, miss = 0;
+  const by = {};
+  for (const it of p.items) {
+    total += it.amt;
+    if (it.fx) { usd += it.fx.usd; iqd += it.fx.iqd; } else miss++;
+    const c = it.oc || p.currency;
+    by[c] = (by[c] || 0) + (it.oc ? it.oa : it.amt);
+  }
+  return { p, code: p.currency, total, usd, iqd, miss, n: p.items.length, by: Object.keys(by).sort(curOrder).map(c => [by[c], c]) };
+}
+const donNow = () => { const p = donCur(); return p ? donSums(p) : { p: null, code: mainCur(), total: 0, usd: 0, iqd: 0, miss: 0, n: 0, by: [] }; };
+// donations saved while no rate was known get their USD and IQD values when the rates arrive
+function donFill() {
+  if (!S || !S.don) return;
+  let n = 0;
+  for (const p of donPeriods()) for (const it of p.items) {
+    if (it.fx) continue;
+    const f = fxFor(it.oc ? it.oa : it.amt, it.oc || p.currency, it.pm === 'card' ? 'card' : 'cash', null);
+    if (f && f.usd > 0 && f.iqd > 0) { it.fx = f; delete it.pm; n++; }
+  }
+  if (n) persist();
+}
+// the two colors of its icons: taken from the card, or green when the card is a light one
+function donTint() {
+  const c = S.settings.donColor, h = CARD_HEX[c] || CARD_HEX.emerald;
+  return c === 'black' ? ['#48484A', '#1C1C1E'] : lightCard(c) ? ['#3DD068', '#1B9A45'] : [h[0], h[1]];
+}
+const donGrad = () => { const t = donTint(); return `--a:${t[0]};--b:${t[1]}`; };
+
+/* ---- the card ---- */
+const donEq = x => [x.code === 'USD' ? '' : `${usdStr(x.usd)} USD`, x.code === 'IQD' ? '' : `${nfmt(x.iqd)} IQD`].filter(Boolean);
+function donCardHTML(opts = {}) {
+  const x = opts.p ? donSums(opts.p) : donNow(), total = money(x.total, x.code), tag = opts.act ? 'button' : 'div';
+  const size = total.length > 11 ? ' xs' : total.length > 8 ? ' s' : '';
+  const sub = opts.sub || (x.p ? 'Current period' : 'Not started yet');
+  return `<${tag} class="mc lgc dnc ${inkCls(opts.color || S.settings.donColor)}${opts.p ? ' sm' : ''}"${opts.act ? ` data-act="${opts.act}"` : ''} aria-label="My donation. Total donated ${total} ${esc(x.code)}."><span class="holo"></span><span class="dn-ic">${ic('handHeart', 148, 1.1)}</span>
+    <span class="mc-lo lg-lo"><b>my</b><br>donation</span><span class="mc-cp">${esc(sub)}</span>
+    <span class="lg1${size}"><span class="k">Total donated</span><span class="v">${total}<small>${esc(x.code)}</small></span></span>
+    <span class="dn-eq">${donEq(x).map(t => `<i>${t}</i>`).join('')}</span>${opts.act && x.p ? `<span class="mc-det">Details${ic('right', 14, 2.6)}</span>` : ''}</${tag}>`;
+}
+
+/* ---- Home, with this card in front ---- */
+function donHome(p, st) {
+  const d = donCur(), past = donPast();
+  let g = `<div class="h-card">${homeCards(p, st)}</div>`, c = '';
+  if (d) {
+    const last = sortItems(d.items)[0];
+    g += `<div class="h-tiles"><div class="tiles"><div class="tile"><span class="k">Donations</span><span class="v">${d.items.length.toLocaleString('en-US')}</span><span class="s">Since ${fDay(d.start)}</span></div>
+      <div class="tile"><span class="k">Last one</span><span class="v">${last ? `${money(last.oc ? last.oa : last.amt, last.oc || d.currency)} <small>${esc(last.oc || d.currency)}</small>` : '\u2013'}</span><span class="s">${last ? dateShort(last.ts) : 'Nothing yet'}</span></div></div>${rateLine()}</div>`;
+    c += d.items.length ? recentHTML(d, giftRow, 'openDon')
+      : emptyState('handHeart', 'No donations yet', 'Tap the <b>+</b> button to add the first one, in any currency. Its value in USD and IQD is saved with it.');
+  } else c += donStartHTML();
+  if (past.length) {
+    const grad = `linear-gradient(180deg,${donTint().join(',')})`;
+    c += secHead('Past periods') + `<div class="list">${past.map(x => {
+      const s = donSums(x);
+      return `<button class="row" data-act="openDon" data-id="${x.id}">${setIcon('calendar', grad, 17)}<span class="row-b"><span class="row-t"><bdi>${esc(pTitle(x))}</bdi></span><span class="row-s">${s.n ? donEq(s).join(' \u00b7 ') : 'No donations'}</span></span>
+        <span class="row-a">${money(s.total, x.currency)}<small>${esc(x.currency)}</small></span>${chev()}</button>`;
+    }).join('')}</div>` + donAllHTML();
+  }
+  return largeHeader('Donations', iconBtn('add', 'plus', 'New donation')) + `<div class="hgrid ledger-home">${g}<div class="h-cats">${c}</div></div>`;
+}
+// every period together
+function donAllHTML() {
+  const cur = {};
+  let usd = 0, iqd = 0, n = 0;
+  for (const p of donPeriods()) { const s = donSums(p); cur[p.currency] = (cur[p.currency] || 0) + s.total; usd += s.usd; iqd += s.iqd; n += s.n; }
+  const cells = [['Donations', n.toLocaleString('en-US')]].concat(Object.keys(cur).sort(curOrder).filter(c => c !== 'USD' && c !== 'IQD').map(c => [c, money(cur[c], c)]), [['USD', usdStr(usd)], ['IQD', nfmt(iqd)]]);
+  return secHead('All periods together') + `<div class="stats">${cells.map(([k, v]) => `<div><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`).join('')}</div>`;
+}
+function donStartHTML() {
+  const today = dateKey(Date.now());
+  return `<div class="don-st"><div class="empty-ic">${ic('handHeart', 28, 2)}</div><h2>Start your first period</h2>
+    <p>Add what you give, in any currency. The total shows in ${esc(mainCur())}, with its value in USD and IQD. End the period whenever you like: it\u2019s saved, and a new one starts.</p>
+    <div class="list"><label class="row set"><span class="row-b"><span class="row-t">Starts on</span></span><input id="donFrom" class="date-in" type="date" max="${today}" value="${today}"></label></div>
+    <button class="btn" data-act="donStart">Start period</button></div>`;
+}
+function donBegin(ts) { donPeriods().push({ id: uid(), name: '', start: sod(Math.min(ts, Date.now())), end: null, currency: mainCur(), items: [] }); }
+// one donation: who or what for, what it is worth in the other currencies, and what was given
+function giftRow(it, p, mode = 'recent') {
+  const code = it.oc || p.currency, eq = [];
+  if (it.oc) eq.push(`${money(it.amt, p.currency)} ${esc(p.currency)}`);
+  if (it.fx && code !== 'USD' && p.currency !== 'USD') eq.push(`${nfmt(it.fx.usd, it.fx.usd < 1000 ? 2 : 0)} USD`);
+  if (it.fx && code !== 'IQD' && p.currency !== 'IQD') eq.push(`${nfmt(it.fx.iqd)} IQD`);
+  const side = [mode === 'day' ? '' : dateShort(it.ts), it.fx && it.fx.m === 'card' ? 'Iraqi card' : ''].filter(Boolean).join(' \u00b7 ');
+  return `<button class="row gift" data-act="editGift" data-id="${it.id}"><span class="sq" style="${donGrad()};width:38px;height:38px;border-radius:11px">${ic('handHeart', 20, 2)}</span><span class="row-b"><span class="row-t">${it.note ? `<bdi>${esc(it.note)}</bdi>` : 'Donation'}</span><span class="row-s">${eq.length ? '\u2248 ' + eq.join(' \u00b7 ') : it.fx ? '' : 'No rate yet'}</span></span>
+    <span class="row-a">${money(it.oc ? it.oa : it.amt, code)} ${esc(code)}${side ? `<small>${side}</small>` : ''}</span></button>`;
+}
+// in the add sheet: what the amount is worth, paid in cash and with the Iraqi card
+function donValues(a, p) {
+  const cents = amtCents(a.amt), it = a.editId ? p.items.find(i => i.id === a.editId) : null, prev = it && it.fx && it.fx.c === a.cur ? it.fx : null;
+  const f = m => (cents > 0 ? fxFor(cents, a.cur, m, prev) : null), cash = f('cash'), card = f('card');
+  const v = (x, k, d) => (x ? nfmt(x[k], d) : '\u2013'), rows = [];
+  if (a.cur !== 'USD') rows.push(['USD', v(cash, 'usd', 2), v(card, 'usd', 2)]);
+  if (a.cur !== 'IQD') rows.push(['IQD', v(cash, 'iqd', 0), v(card, 'iqd', 0)]);
+  return `<div class="dv"><div class="dv-r dv-h"><span>Worth</span><span>Cash</span><span>Iraqi card</span></div>${rows.map(r => `<div class="dv-r"><span class="cb">${r[0]}</span><b>${r[1]}</b><b>${r[2]}</b></div>`).join('')}</div>`
+    + (cents > 0 && !cash && !card ? '<p class="fn center">No rate yet. The USD and IQD values are filled in when the rates load.</p>' : '');
+}
+
+/* ---- one period (Details) ---- */
+PAGES.don = pg => {
+  const p = donPeriods().find(x => x.id === pg.id);
+  if (!p) return null;
+  const st = stats(p), x = donSums(p), c = p.currency, isCur = p.end == null;
+  let h = navBar(isCur ? 'Details' : '', `<button class="nb-i" data-act="pdf" data-id="${p.id}" aria-label="Export PDF">${ic('pdf', 20, 1.9)}</button>`);
+  if (!isCur) h += bigTitle(`<bdi>${esc(pTitle(p))}</bdi>`);
+  h += `<div class="mcw">${donCardHTML({ p, color: isCur ? '' : 'titanium', sub: isCur ? `Since ${fMDY(p.start)}` : rangeLabel(p.start, p.end) })}</div>`;
+  const big = p.items.reduce((m, i) => (!m || i.amt > m.amt ? i : m), null);
+  const cells = [['Start date', fMDY(p.start)], ['Days', `${st.days}${isCur ? '<small>so far</small>' : ''}`], ['Donations', String(x.n)],
+    ['Average', x.n ? `${money(x.total / x.n, c, { avg: true })}<small>${esc(c)}</small>` : '\u2013'], ['Biggest', big ? `${compact(big.amt, c)} \u00b7 ${fMD(big.ts)}` : '\u2013'], ['Given in', x.by.map(b => esc(b[1])).join(' \u00b7 ') || '\u2013']];
+  h += `<div class="stats">${cells.map(([k, v]) => `<div><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div>` + donTotals(p, x);
+  const act = (a, icon, bg, label, sub = '', red = false) => `<button class="row set" data-act="${a}" data-id="${p.id}">${setIcon(icon, bg)}<span class="row-b"><span class="row-t${red ? ' red' : ''}">${label}</span>${sub ? `<span class="row-s">${sub}</span>` : ''}</span>${chev()}</button>`;
+  h += groupLabel('Actions') + '<div class="list">' + (isCur ? act('startDate', 'calendar', '#FF9500', 'Change start date', `Now ${fMDY(p.start)}`) : act('addTo', 'plus', '#34C759', 'Add a missed donation', 'Dated inside this period'))
+    + act('pdf', 'pdf', '#007AFF', 'Export PDF report') + act('csvPeriod', 'table', '#34C759', 'Export CSV') + act('rename', 'pencil', '#8E8E93', 'Rename period', p.name ? esc(p.name) : '')
+    + (isCur ? act('donEnd', 'flag', '#FF3B30', 'End this period', 'Save it and start a new one', true)
+      : act('activate', 'restore', '#5856D6', 'Make this the current period', 'Add donations to it again. The current one is saved.') + act('delPeriod', 'trash', '#FF3B30', 'Delete period', '', true)) + '</div>';
+  if (isCur) h += footNote('Ending keeps everything and starts a new period.');
+  if (x.n) h += `<div id="exp">${secHead('All donations', `<span class="sh-n">${plural(x.n, 'entry', 'entries')}</span>`)}${dayGroups(p.items, p, giftRow)}</div>`;
+  else h += footNote(isCur ? 'No donations yet. Tap + to add one.' : 'No donations in this period.');
+  return h;
+};
+function donTotals(p, x) {
+  const row = (code, sub, val) => `<div class="row"><span class="cb">${esc(code)}</span><span class="row-b"><span class="row-t">${esc(CUR_NAMES[code] || code)}</span><span class="row-s">${sub}</span></span><span class="row-v">${val}</span></div>`;
+  const ok = x.n > x.miss;
+  let h = groupLabel('Totals') + '<div class="list tot">' + row(x.code, 'All donations here', `${money(x.total, x.code)} ${esc(x.code)}`);
+  if (x.code !== 'USD') h += row('USD', 'Each at its day\u2019s rate', ok ? `${nfmt(x.usd, 2)} USD` : '\u2013');
+  if (x.code !== 'IQD') h += row('IQD', 'Via USD, cash or card', ok ? `${nfmt(x.iqd)} IQD` : '\u2013');
+  h += '</div>';
+  if (x.miss) h += footNote(`${plural(x.miss, 'donation')} ${x.miss === 1 ? 'has' : 'have'} no USD and IQD value yet. ${x.miss === 1 ? 'It\u2019s' : 'They\u2019re'} filled in when the rates load.`);
+  if (x.by.length > 1) h += groupLabel('Given in') + `<div class="list tot">${x.by.map(([v, k]) => row(k, 'As you gave it', `${money(v, k)} ${esc(k)}`)).join('')}</div>`;
+  return h;
+}
+
+/* ---- ending a period ---- */
+function openDonEnd() {
+  const p = donCur();
+  if (!p) return;
+  const x = donSums(p), c = p.currency;
+  if (!x.n) {
+    confirmSheet({ title: 'Nothing to save yet', text: 'This period has no donations. Restart it from today instead?', ok: 'Restart from today',
+      onOk: () => { p.start = sod(Date.now()); persist(); render(); toast('Period restarted from today'); } });
+    return;
+  }
+  openSheet(`${head('End this donation period?', 'It\u2019s saved under Past periods, and a new period starts today.')}
+    <div class="stats in-sheet"><div><span class="k">Total donated</span><span class="v">${money(x.total, c)}<small>${esc(c)}</small></span></div><div><span class="k">Donations</span><span class="v">${x.n}</span></div>
+      ${donEq(x).map((t, i) => `<div><span class="k">${i ? 'In dinars' : c === 'USD' ? 'In dinars' : 'In dollars'}</span><span class="v">${t}</span></div>`).join('')}</div>
+    <label class="fl">Period name<input id="endName" class="field" type="text" maxlength="60" dir="auto" autocomplete="off" placeholder="${esc(autoName(p))}" value="${esc(p.name || autoName(p))}"></label>
+    <p class="fn">Named by its dates. You can type another name.</p>
+    <div class="sh-acts"><button class="btn" data-act="donEndOk">Save and start new period</button>
+      <button class="btn plain" data-act="pdf" data-id="${p.id}">${ic('pdf', 18)}Export PDF first</button><button class="btn plain" data-act="close">Cancel</button></div>`, { kind: 'end' });
+}
+function donEndOk() {
+  const p = donCur();
+  if (!p) { closeSheet(); return; }
+  const name = (($('#endName') || {}).value || '').trim().slice(0, 60), before = snapshot();
+  p.end = Date.now();
+  p.name = name && name !== autoName(p) ? name : '';
+  donBegin(Date.now());
+  persist(); closeAll();
+  ui.tab = 'home'; ui.stack = []; ui.deck = 'donate';
+  render(); window.scrollTo(0, 0);
+  withUndo(`\u201c${pTitle(p)}\u201d saved. New period started.`, before);
+}
+
+/* ---- files ---- */
+function donCsvRows(periods) {
+  const num2 = (cents, code) => (zeroDec(code) ? String(Math.round(cents / 100)) : (cents / 100).toFixed(2));
+  const rows = [['Date', 'Period', 'Note', 'Given', 'Currency', 'In period currency', 'Period currency', 'USD', 'IQD', 'Paid with']];
+  for (const p of periods) for (const it of p.items.slice().sort((a, b) => a.ts - b.ts || a.c - b.c)) {
+    const code = it.oc || p.currency;
+    rows.push([dateKey(it.ts), csvText(pReportTitle(p)), csvText(it.note), num2(it.oc ? it.oa : it.amt, code), code, num2(it.amt, p.currency), p.currency,
+      it.fx ? it.fx.usd.toFixed(2) : '', it.fx ? String(Math.round(it.fx.iqd)) : '', it.fx ? (it.fx.m === 'card' ? 'Iraqi card' : 'Cash') : '']);
+  }
+  return rows;
+}
+function donPdfData(p) {
+  const st = stats(p), x = donSums(p), c = p.currency, isCur = p.end == null, title = pReportTitle(p);
+  const col = S.settings.donColor, colors = CARD_HEX[col] || ['#3A4527', '#1E2712', '#050703'], color = donTint()[1];
+  const days = daysPdf(p.items.map(it => ({ it, p })), c);
+  for (const d of days) for (const i of d.items) { i.cat = 'Donation'; i.color = color; }
+  const big = p.items.reduce((m, i) => (!m || i.amt > m.amt ? i : m), null);
+  const cols = [{ label: 'Currency', x: 40, w: 190 }, { label: 'Total', x: 236, w: 150, bold: true }, { label: 'How', x: 392, w: 163, mut: true }];
+  const rows = [{ cells: [CUR_NAMES[c] || c, `${money(x.total, c)} ${c}`, 'All donations in this period'] }];
+  if (c !== 'USD' && x.n > x.miss) rows.push({ cells: [CUR_NAMES.USD, `${nfmt(x.usd, 2)} USD`, 'Each at the rate of its day'] });
+  if (c !== 'IQD' && x.n > x.miss) rows.push({ cells: [CUR_NAMES.IQD, `${nfmt(x.iqd)} IQD`, 'Through USD, cash or card rate'] });
+  return {
+    kind: 'donation', docTitle: `My Donation \u2014 ${title}`, card: { colors, light: lightCard(col) }, brand: 'donation', head: 'My Donation', totalLabel: 'Total donated', daysTitle: 'All donations',
+    bannerTitle: isCur ? 'Donations report' : title, bannerSub: `${rangeLabel(p.start, st.end)}${isCur ? ' \u00b7 in progress' : ''}`, contTitle: title,
+    total: money(x.total, c), currency: c,
+    stats: [{ label: 'Start date', value: fMDY(p.start) }, { label: 'Days', value: String(st.days) }, { label: 'Donations', value: String(x.n) }, { label: 'Average', value: x.n ? `${money(x.total / x.n, c, { avg: true })} ${c}` : '\u2013' }],
+    categories: [], chart: x.n > 1 ? chartPdf(dayListOf(p, st), st.dayMap, c, 0, color) : null,
+    highlights: big ? [{ label: 'Biggest donation', value: `${big.note || 'Donation'} \u00b7 ${money(big.amt, c, { avg: true })} ${c}` }] : [],
+    table: { title: 'Totals', note: '', cols, rows }, days, footer: `My Donation \u00b7 made ${fMDY(Date.now())}`
+  };
+}
+
+PAGES.donColor = () => inkColorPage('Donation card color', donCardHTML(), 'donation', S.settings.donColor, 'setDonColor', 'Changes the Donation card on Home and in its PDF report.');
+const DONATE_A = {
+  deckTo(el) { const k = el.dataset.v; if (!DECK.includes(k) || k === ui.deck) return; ui.deck = k; swapFx = true; render(); },
+  donCard() { const p = donCur(); if (p) { go('don', { id: p.id }); return; } const i = $('#donFrom'); if (i) i.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
+  openDon(el) {
+    go('don', { id: el.dataset.id });
+    const t = el.dataset.to === 'exp' && $('#exp');
+    if (t) window.scrollTo(0, t.getBoundingClientRect().top + window.scrollY - 60);
+  },
+  editGift(el) { for (const p of donPeriods()) { const it = p.items.find(i => i.id === el.dataset.id); if (it) { openAdd(it, p); return; } } },
+  donStart() {
+    if (donCur()) return;
+    donBegin(parseKey(($('#donFrom') || {}).value) || Date.now());
+    persist(); render(); toast('Donation period started. Tap + to add a donation.');
+  },
+  donEnd() { openDonEnd(); },
+  donEndOk() { donEndOk(); },
+  donColor() { go('donColor'); },
+  setDonColor(el) { S.settings.donColor = el.dataset.c; write(); refresh(); }
 };
 
 /* ---------------- first run & install screens ---------------- */
@@ -3829,21 +4246,22 @@ function viewInstall() {
 
 /* ---------------- small sheets ---------------- */
 const safeName = s => String(s).replace(/[\u2013\u2014]/g, '-').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'My Spending';
-const periodFile = (p, ext) => safeName(`My Spending ${p.end == null ? `${dateKey(p.start)} to ${dateKey(Date.now())}` : pReportTitle(p)}`) + '.' + ext;
+const periodFile = (p, ext) => safeName(`${isDon(p) ? 'My Donation' : 'My Spending'} ${p.end == null ? `${dateKey(p.start)} to ${dateKey(Date.now())}` : pReportTitle(p)}`) + '.' + ext;
 function readNum(id) {
   const el = $('#' + id);
   const v = el ? parseAmount(el.value) : null;
   return v != null && v > 0 ? v : null;
 }
 // the last past period that ended before this one started (a new start date can't go before it)
-const prevPeriod = p => S.periods.filter(x => x.id !== p.id && x.end != null && x.end <= p.start + DAY).sort((a, b) => b.end - a.end)[0];
+const prevPeriod = p => periodsOf(p).filter(x => x.id !== p.id && x.end != null && x.end <= p.start + DAY).sort((a, b) => b.end - a.end)[0];
 function openStartDate(p) {
   const first = p.items.length ? Math.min(...p.items.map(i => i.ts)) : Date.now();
   const prev = prevPeriod(p);
   const maxTs = Math.min(first, Date.now());
-  openSheet(`${head('Change start date', 'Expenses already in this period stay in it.')}
+  const w = isDon(p) ? 'donation' : 'expense';
+  openSheet(`${head('Change start date', `${w === 'donation' ? 'Donations' : 'Expenses'} already in this period stay in it.`)}
     <label class="fl">Start date<input id="sdIn" class="field" type="date" ${prev ? `min="${dateKey(prev.end)}"` : ''} max="${dateKey(maxTs)}" value="${dateKey(p.start)}"></label>
-    <p class="fn">${p.items.length ? `It can\u2019t be after your first expense (${fMDY(first)}).` : 'It can\u2019t be in the future.'}${prev ? ` Your last period ended on ${fMDY(prev.end)}.` : ''}</p>
+    <p class="fn">${p.items.length ? `It can\u2019t be after your first ${w} (${fMDY(first)}).` : 'It can\u2019t be in the future.'}${prev ? ` Your last period ended on ${fMDY(prev.end)}.` : ''}</p>
     <div class="sh-acts"><button class="btn" data-act="sdOk" data-id="${p.id}">Save</button></div>`, { kind: 'startDate' });
 }
 function openRename(p) {
@@ -3853,8 +4271,8 @@ function openRename(p) {
 }
 function openManualRate(code) {
   const m = mainCur(), r = getRate(code, m), manual = !!r && r.kind === 'manual';
-  const t = S.settings.rates, auto = t && t.usd[code] && t.usd[m] ? t.usd[m] / t.usd[code] : null;
-  openSheet(`${head(`${esc(code)} to ${esc(m)}`, auto ? `Online rate: 1 ${esc(code)} = ${rateStr(auto)} ${esc(m)}${t.date ? ` (${esc(t.date)})` : ''}.` : 'No online rate yet.')}
+  const ar = autoRate(code, m), auto = ar ? ar.rate : null;
+  openSheet(`${head(`${esc(code)} to ${esc(m)}`, auto ? `${autoText(ar)}: 1 ${esc(code)} = ${rateStr(auto)} ${esc(m)}.` : 'No online rate yet.')}
     <div class="rate-in"><span>1 ${esc(code)} =</span><input id="mrIn" class="field" type="text" inputmode="decimal" autocomplete="off" value="${manual ? rateStr(r.rate, true).replace(/,/g, '') : ''}" placeholder="${auto ? rateStr(auto, true).replace(/,/g, '') : ''}"><span>${esc(m)}</span></div>
     ${footNote(`Your rate is used for new ${esc(code)} expenses instead of the online rate. Expenses you already saved keep their rate.`)}
     <div class="sh-acts"><button class="btn" data-act="mrOk" data-c="${code}">Save my rate</button>${manual ? `<button class="btn plain" data-act="mrReset" data-c="${code}">Use the online rate</button>` : ''}</div>`, { kind: 'mrate' });
@@ -3881,23 +4299,28 @@ function eraseAll() {
   const n = countItems(S);
   confirmSheet({
     title: 'Erase all data?', danger: true, ok: 'Erase everything',
-    text: `This deletes ${plural(n, 'expense')} and ${plural(S.periods.length, 'period')} from this ${deviceName()}.${ghConnected() ? ' GitHub is disconnected first, so your GitHub copy and your other devices stay as they are.' : ''} Backup files you saved are not touched.`,
+    text: `This deletes ${plural(n, 'expense')} and ${plural(S.periods.length, 'period')}, your Ledger and your donations from this ${deviceName()}.${ghConnected() ? ' GitHub is disconnected first, so your GitHub copy and your other devices stay as they are.' : ''} Backup files you saved are not touched.`,
     onOk: () => {
       const before = snapshot(), tok = ghToken();
       clearTimeout(ghTimer); ghDirty = false;
       try { localStorage.removeItem(TOKKEY); } catch (e) { /* ignore */ }
       S = blank();
       shadow = signatures(S);
-      write();
+      write(true);
       safetyClear();
-      ui.tab = 'home'; ui.stack = [];
+      // older copies the app may have kept, and small preferences
+      try {
+        for (const k of Object.keys(localStorage)) if (k.startsWith(KEY + '.unreadable.') || k === UPD_KEY || k === UIKEY) localStorage.removeItem(k);
+      } catch (e) { /* ignore */ }
+      uiPrefs = uiPrefs.browserOk ? { browserOk: true } : {}; saveUiPrefs();
+      ui.tab = 'home'; ui.stack = []; ui.deck = 'spend';
       render(); window.scrollTo(0, 0);
       toast('All data erased', {
         action: () => {
           if (tok) { try { localStorage.setItem(TOKKEY, tok); } catch (e) { /* ignore */ } }
           S = normalize(JSON.parse(before));
           shadow = signatures(S);
-          write(); closeAll(); render(); toast('Undone');
+          write(true); closeAll(); render(); toast('Undone');
         }, ms: 9000
       });
     }
@@ -3921,7 +4344,9 @@ const A = {
   add() {
     const pg = topPage(), c = cur();
     if (pg && pg.page === 'book') { openDebt({ book: pg.id }); return; }
-    if (!pg && ui.tab === 'home' && ui.ledger) { openDebt({}); return; }
+    if (pg && pg.page === 'don') { const d = byId(pg.id); openAdd(null, d && d.end == null ? d : donCur()); return; }
+    if (!pg && ui.tab === 'home' && ui.deck === 'ledger') { openDebt({}); return; }
+    if (!pg && ui.tab === 'home' && ui.deck === 'donate') { if (!donCur()) { donBegin(Date.now()); persist(); refresh(); } openAdd(null, donCur()); return; }
     openAdd(null, c, { cat: pg && pg.page === 'category' && pg.pid === c.id ? pg.cat : null });
   },
   toastAction() { const fn = toastFn; hideToast(); if (fn) fn(); },
@@ -3929,7 +4354,7 @@ const A = {
 
   // home & pages
   filter() { openFilter(null); },
-  pdf(el) { const p = elPeriod(el); exportPdf(() => periodPdfData(p), periodFile(p, 'pdf')); },
+  pdf(el) { const p = elPeriod(el); exportPdf(() => (isDon(p) ? donPdfData(p) : periodPdfData(p)), periodFile(p, 'pdf')); },
   openPeriod(el) {
     const p = elPeriod(el);
     go('period', { id: p.id });
@@ -3993,7 +4418,7 @@ const A = {
     const before = snapshot();
     p.items = p.items.filter(i => i.id !== a.editId);
     persist(); closeAll(); render();
-    withUndo('Expense deleted', before, true);
+    withUndo(a.don ? 'Donation deleted' : 'Expense deleted', before, true);
   },
   editRate() { if (addState) openRateEdit(); },
   rateOk() {
@@ -4014,8 +4439,8 @@ const A = {
   rateAuto() {
     const a = addState;
     if (!a) { closeSheet(); return; }
-    const p = byId(a.pid), t = S.settings.rates;
-    if (t && t.usd[a.cur] && t.usd[p.currency]) { a.rate = t.usd[p.currency] / t.usd[a.cur]; a.rateKind = 'auto'; }
+    const p = byId(a.pid), r = autoRate(a.cur, p.currency);
+    if (r) { a.rate = r.rate; a.rateKind = 'auto'; }
     closeSheet(); updateAdd();
   },
 
@@ -4044,7 +4469,7 @@ const A = {
     toast(`Start date: ${fMDY(s2)}`);
   },
   addTo(el) { const p = elPeriod(el); openAdd(null, p); },
-  csvPeriod(el) { const p = elPeriod(el); csvExport([p], periodFile(p, 'csv')); },
+  csvPeriod(el) { const p = elPeriod(el); csvExport(isDon(p) ? donCsvRows([p]) : csvRows([p]), periodFile(p, 'csv')); },
   rename(el) { openRename(elPeriod(el)); },
   rnOk(el) {
     const p = byId(el.dataset.id);
@@ -4056,38 +4481,38 @@ const A = {
   end() { openEnd(); },
   endOk() { endOk(); },
   activate(el) {
-    const p = elPeriod(el), c = cur();
+    const p = elPeriod(el), don = isDon(p), c = openOf(periodsOf(p)), w = don ? 'donation' : 'expense';
     if (!canActivate(p) || !c) return;
     const title = pTitle(p), empty = !c.items.length;
     confirmSheet({
       title: `Make \u201c${esc(title)}\u201d the current period?`,
-      text: `New expenses go into it and it shows on Home. ${empty ? 'Your current period has no expenses, so it\u2019s removed.' : `Your current period (${plural(c.items.length, 'expense')}) is ended today and saved in Periods.`} You can switch back the same way any time.`,
+      text: `New ${w}s go into it and it shows on Home. ${empty ? `Your current period has no ${w}s, so it\u2019s removed.` : `Your current period (${plural(c.items.length, w)}) is ended today and saved.`} You can switch back the same way any time.`,
       ok: 'Make it current',
       onOk: () => {
-        const before = snapshot(), now = Date.now();
-        if (empty) S.periods = S.periods.filter(x => x.id !== c.id);
+        const before = snapshot(), now = Date.now(), list = periodsOf(p);
+        if (empty) list.splice(list.indexOf(c), 1);
         else c.end = now;
         // the days it was not active are not counted in its days and daily average
         const g0 = addDays(sod(p.end), 1), g1 = addDays(sod(now), -1);
         if (g0 <= g1) p.gaps = (p.gaps || []).concat([[g0, g1]]);
         p.end = null;
         persist();
-        ui.tab = 'home'; ui.stack = [];
+        ui.tab = 'home'; ui.stack = []; ui.deck = don ? 'donate' : 'spend';
         render(); window.scrollTo(0, 0);
         withUndo(`\u201c${title}\u201d is now the current period`, before);
       }
     });
   },
   delPeriod(el) {
-    const p = elPeriod(el);
+    const p = elPeriod(el), w = isDon(p) ? 'donation' : 'expense';
     if (!p || p.end == null) return;
     confirmSheet({
-      title: `Delete \u201c${esc(pTitle(p))}\u201d?`, text: `Its ${plural(p.items.length, 'expense')} ${p.items.length === 1 ? 'is' : 'are'} deleted too. You can undo right after.`, ok: 'Delete period', danger: true,
+      title: `Delete \u201c${esc(pTitle(p))}\u201d?`, text: `Its ${plural(p.items.length, w)} ${p.items.length === 1 ? 'is' : 'are'} deleted too. You can undo right after.`, ok: 'Delete period', danger: true,
       onOk: () => {
-        const before = snapshot();
-        S.periods = S.periods.filter(x => x.id !== p.id);
+        const before = snapshot(), list = periodsOf(p);
+        list.splice(list.indexOf(p), 1);
         persist();
-        ui.stack = ui.stack.filter(x => !(x.page === 'period' && x.id === p.id) && !(x.page === 'compare' && (x.a === p.id || x.b === p.id)));
+        ui.stack = ui.stack.filter(x => !(['period', 'don'].includes(x.page) && x.id === p.id) && !(x.page === 'compare' && (x.a === p.id || x.b === p.id)));
         render();
         withUndo('Period deleted', before, true);
       }
@@ -4270,7 +4695,7 @@ const A = {
   importPos() { if (importState) { importState.includePositive = !importState.includePositive; refresh(); } },
   importGo() { doImport(); },
   importUndo(el) { undoImport(el.dataset.id); },
-  csv() { csvExport(S.periods, `My Spending all expenses ${dateKey(Date.now())}.csv`); },
+  csv() { csvExport(csvRows(S.periods), `My Spending all expenses ${dateKey(Date.now())}.csv`); },
   help() { go('help'); },
   erase() { eraseAll(); },
   pdfShare() { if (pdfFile) shareFile(pdfFile.blob, pdfFile.name, 'application/pdf'); },
@@ -4287,13 +4712,13 @@ const A = {
     ui.tab = 'home'; ui.stack = [];
     render(); window.scrollTo(0, 0);
     toast('You\u2019re all set. Tap + to add an expense.');
-    refreshRates().catch(() => {});
+    loadRates();
   },
   obRestore() { pickFile('.json,application/json,text/plain', 'restore'); },
   browserOk() { uiPrefs.browserOk = true; saveUiPrefs(); render(); }
 };
 
-Object.assign(A, LEDGER_A);
+Object.assign(A, LEDGER_A, DONATE_A);
 
 /* ---------------- events ---------------- */
 // an app, not a web page: no pinch-zoom (iOS gesture events, two-finger moves) and no double-tap zoom (CSS)
@@ -4302,7 +4727,7 @@ document.addEventListener('touchmove', e => { if (e.touches && e.touches.length 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const fn = A[el.dataset.act];
+  const fn = has(A, el.dataset.act) ? A[el.dataset.act] : null;
   if (!fn) return;
   e.preventDefault();
   clickFromLeft = !!el.closest('.split-l');
@@ -4383,18 +4808,34 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { ghFlush(); return; }
   if (sod(Date.now()) !== shownDay && !stack.length) { shownDay = sod(Date.now()); refresh(); }
   ghPull();
-  if (S.periods.length && S.settings.rateAuto) refreshRates().catch(() => {});
-  if (S.periods.length) refreshIqd().catch(() => {});
+  loadRates();
   if (swReg) swReg.update().catch(() => {});
 });
 window.addEventListener('online', () => { if (S) ghPull(); });
+// the app open twice (two browser tabs): show what the other one saved, so that neither overwrites the other
+window.addEventListener('storage', e => {
+  if (!S || (e.key !== KEY && e.key !== TOKKEY)) return;
+  if (e.key === KEY) {
+    if (!e.newValue || e.newValue === lastRaw) return;
+    let n;
+    try { n = normalize(JSON.parse(e.newValue)); } catch (x) { return; }
+    // saved at the same moment: the other tab had not seen this one's last change
+    const both = e.oldValue && e.oldValue !== lastRaw && n.periods.length && S.periods.length;
+    lastRaw = e.newValue;
+    S = both ? mergeStates(S, n) : n;
+    shadow = signatures(S);
+    hideToast();            // an Undo from before would undo the other tab's change too
+    if (both && syncSig(S) !== syncSig(n)) write();
+  }
+  refresh();
+});
 window.addEventListener('pagehide', () => { if (S) ghFlush(); });
 
 /* ---------------- boot ---------------- */
 function buildTabbar() {
   const tab = (id, label, icon) => `<button class="tab" data-act="tab" data-tab="${id}">${ic(icon, 22, 2)}<span>${label}</span></button>`;
   $('#tabbar').innerHTML = `<div class="tb-cap">${tab('home', 'Home', 'house')}${tab('periods', 'Periods', 'calendar')}${tab('insights', 'Insights', 'chart')}${tab('settings', 'Settings', 'sliders')}</div>
-    <button class="tb-add" data-act="add" aria-label="Add expense">${ic('plus', 26, 2.4)}</button>`;
+    <button class="tb-add" data-act="add" aria-label="Add">${ic('plus', 26, 2.4)}</button>`;
 }
 let swReg = null, updating = false;
 function updError(e) {
@@ -4464,6 +4905,13 @@ function safetyDB(mode, fn) {
 }
 const safetySave = rec => safetyDB('readwrite', st => st.put(rec, 'last'));
 const safetyLoad = () => safetyDB('readonly', st => st.get('last'));
+// the safety copy keeps the GitHub key only while an update is running: once the key is back in its place, that second copy goes
+async function safetyForget() {
+  try {
+    if (!(await indexedDB.databases()).some(d => d.name === 'myspending-safety')) return;   // nothing kept: don't create it
+  } catch (e) { /* older iOS: just look */ }
+  try { const r = await safetyLoad(); if (r && r.token) await safetySave(Object.assign({}, r, { token: '' })); } catch (e) { /* ignore */ }
+}
 // erasing your data or disconnecting GitHub removes the safety copy too
 function safetyClear() { try { indexedDB.deleteDatabase('myspending-safety'); } catch (e) { /* ignore */ } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -4519,6 +4967,7 @@ async function runUpdate() {
   const stop = async (title, sub) => {
     updating = false;
     try { localStorage.removeItem(UPD_KEY); } catch (e) { /* ignore */ }
+    safetyForget();
     await sleep(700);
     if (entry.alive) entry.el.innerHTML = updView('warn', title, sub, updOK);
   };
@@ -4530,9 +4979,13 @@ async function runUpdate() {
   } else done(null, 'GitHub sync is off');
   // 2. safety copy on this phone
   done = step('Safety copy on this phone');
-  const flag = { from: VERSION, to: latest, at: Date.now(), items: countItems(S), periods: S.periods.length, safeAt: 0 };
+  const flag = { from: VERSION, to: latest, at: Date.now(), items: countItems(S), periods: S.periods.length, all: countAll(S), safeAt: 0 };
+  if (!write()) {      // a restart would lose what couldn't be saved
+    done(false, 'The storage is full');
+    await stop('Can\u2019t update yet', `This ${deviceName()} couldn\u2019t save your latest changes: its storage is full or blocked. Save a backup file first (Settings \u203a Backup and sync), make some space, then try again.`);
+    return;
+  }
   try {
-    write();
     const at = Date.now();
     await safetySave({ at, version: VERSION, data: localStorage.getItem(KEY) || '', token: ghToken() });
     flag.safeAt = at;
@@ -4563,7 +5016,7 @@ async function runUpdate() {
   const failed = new Promise(res => nw.addEventListener('statechange', () => { if (nw.state === 'redundant') res(false); }));
   if (!await Promise.race([swapped, failed, sleep(120000).then(() => false)])) {
     done(false, 'The download didn\u2019t finish');
-    await stop('Update didn\u2019t finish', 'Nothing was changed. Check your internet connection and try again.');
+    await stop('Update didn\u2019t finish', 'Nothing was changed. Check your internet connection and try again in a few minutes.');
     return;
   }
   await restart();
@@ -4572,9 +5025,9 @@ async function runUpdate() {
 async function afterUpdate() {
   let u = null;
   try { u = JSON.parse(localStorage.getItem(UPD_KEY) || 'null'); localStorage.removeItem(UPD_KEY); } catch (e) { u = null; }
-  if (!u || typeof u !== 'object') return;
-  const missing = () => countItems(S) < (u.items || 0) || S.periods.length < (u.periods || 0);
-  const more = (a, b) => countItems(a) >= countItems(b) && a.periods.length >= b.periods.length && (countItems(a) > countItems(b) || a.periods.length > b.periods.length);
+  if (!u || typeof u !== 'object') { safetyForget(); return; }
+  const missing = () => countItems(S) < (u.items || 0) || S.periods.length < (u.periods || 0) || countAll(S) < (u.all || 0);
+  const more = (a, b) => countItems(a) >= countItems(b) && a.periods.length >= b.periods.length && countAll(a) >= countAll(b) && (countAll(a) > countAll(b) || a.periods.length > b.periods.length);
   let rec = null, from = '';
   try { rec = await safetyLoad(); } catch (e) { rec = null; }
   if (!rec || !u.safeAt || rec.at !== u.safeAt) rec = null;   // only the copy made for this update
@@ -4582,11 +5035,12 @@ async function afterUpdate() {
   if (missing() && rec && rec.data) {
     try {
       const back = normalize(JSON.parse(rec.data));
-      if (more(back, S)) { S = back; shadow = signatures(S); write(); from = 'the safety copy'; }
+      if (more(back, S)) { S = back; shadow = signatures(S); write(true); from = 'the safety copy'; }
     } catch (e) { /* unreadable: try GitHub below */ }
   }
   if (missing() && ghConnected()) { if (await ghSync().catch(() => false) && !missing()) from = 'GitHub'; }
   if (from) { closeAll(); ui.tab = 'home'; ui.stack = []; render(); }
+  if (ghToken() || !rec || !rec.token) safetyForget();
   const reached = !newerVersion(u.to, VERSION), lost = missing();
   const view = updView(reached && !lost ? 'ok' : 'warn', reached ? `Updated to ${esc(VERSION)}` : 'Update didn\u2019t finish',
     lost ? 'Some expenses are missing. Open Settings \u203a Backup and sync to get them back from GitHub.'
@@ -4892,19 +5346,12 @@ function boot() {
   if (!storageOK) infoSheet('Storage is blocked', 'This browser isn\u2019t letting My Spending save data. Open it from the Home Screen icon, or turn off Private Browsing.');
   if (S.periods.length) {
     askPersistent();
-    if (S.settings.rateAuto) refreshRates().catch(() => {});
-    refreshIqd().then(() => { if (ui.ledger || (topPage() && topPage().page === 'book')) refresh(); }).catch(() => {});
+    loadRates();
     if (ghConnected() && S.settings.gh.auto) setTimeout(ghPull, 800);
   }
   registerSW();
   playSplash();
   afterUpdate();
 }
-// for automated tests only
-window.__ms = {
-  get state() { return S; }, set state(v) { S = normalize(v); shadow = signatures(S); write(); render(); },
-  render, refresh, version: VERSION, A, go, openAdd, mergeStates, syncSig, refreshIqd, fxFor, normalize, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
-  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, latestInfo, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, mergeStates, persistNow() { persist(); refresh(); }
-};
 boot();
 })();

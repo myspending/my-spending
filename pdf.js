@@ -481,7 +481,7 @@ window.MS_PDF_FONTS={r:"AAEAAAAQAQAABAAAR0RFRhgzEcEAAFbgAAAAzkdQT1MqKfeVAABXsAAA
   var RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
   var STRONG = /[A-Za-z\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
   function isRtl(s) { var m = STRONG.exec(s); return !!m && RTL.test(m[0]); }
-  var doc, y, contTitle, accent;
+  var doc, y, contTitle, accent, headName = 'My Spending';
 
   function clean(s) { return String(s == null ? '' : s).replace(/[\u202f\u2009\u00a0]/g, ' ').replace(/[\u200e\u200f\u202a-\u202e]/g, ''); }
   function font(w) {
@@ -580,7 +580,7 @@ window.MS_PDF_FONTS={r:"AAEAAAAQAQAABAAAR0RFRhgzEcEAAFbgAAAAzkdQT1MqKfeVAABXsAAA
     var h = 122, light = d.card.light, ink = light ? '#1C1C22' : C.white, mut = light ? '#6E6E78' : '#E4E6F2';
     doc.addImage(bannerImg(d.card.colors, CW, h), 'JPEG', ML, y, CW, h);
     T('my', ML + 18, y + 22, 9.5, { w: 'b', color: ink });
-    T('spending', ML + 18, y + 32.5, 9.5, { w: 'b', color: ink });
+    T(d.brand || 'spending', ML + 18, y + 32.5, 9.5, { w: 'b', color: ink });
     T(d.bannerTitle, W - MR - 18, y + 24, 12, { w: 'b', color: ink, align: 'right', maxW: CW - 120 });
     T(d.bannerSub, W - MR - 18, y + 38, 9.5, { color: mut, align: 'right', maxW: CW - 120 });
     T(d.totalLabel || 'Total spent', ML + 18, y + h - 44, 9.5, { color: mut });
@@ -606,7 +606,7 @@ window.MS_PDF_FONTS={r:"AAEAAAAQAQAABAAAR0RFRhgzEcEAAFbgAAAAzkdQT1MqKfeVAABXsAAA
   function newPage() {
     doc.addPage();
     y = MT;
-    T('My Spending', ML, y + 8, 9, { w: 'b' });
+    T(headName, ML, y + 8, 9, { w: 'b' });
     T(contTitle, W - MR, y + 8, 9, { color: C.muted, align: 'right', maxW: CW - 120 });
     y += 24;
   }
@@ -703,11 +703,11 @@ window.MS_PDF_FONTS={r:"AAEAAAAQAQAABAAAR0RFRhgzEcEAAFbgAAAAzkdQT1MqKfeVAABXsAAA
     });
     y += 16;
   }
-  function expenses(days, title) {
+  function expenses(days, title, all) {
     if (!days || !days.length) return;
-    contTitle = title + ' \u00b7 all expenses';
+    contTitle = title + ' \u00b7 ' + all.toLowerCase();
     newPage();
-    T('All expenses', ML, y + 12, 16, { w: 'b' });
+    T(all, ML, y + 12, 16, { w: 'b' });
     T('Amounts in ' + daysCurrency + ' \u00b7 original currency shown', W - MR, y + 11, 8.5, { color: C.muted, align: 'right' });
     y += 26;
     var xC = ML + 26, xN = ML + 118, xA = W - MR - 6;
@@ -779,6 +779,7 @@ window.MS_PDF_FONTS={r:"AAEAAAAQAQAABAAAR0RFRhgzEcEAAFbgAAAAzkdQT1MqKfeVAABXsAAA
       doc.setProperties({ title: clean(d.docTitle), creator: 'My Spending', author: 'My Spending' });
       doc.setLineCap('round');
       contTitle = d.contTitle || d.bannerTitle;
+      headName = d.head || 'My Spending';
       accent = d.card.colors[1];
       daysCurrency = d.currency;
       y = MT;
@@ -790,7 +791,7 @@ window.MS_PDF_FONTS={r:"AAEAAAAQAQAABAAAR0RFRhgzEcEAAFbgAAAAzkdQT1MqKfeVAABXsAAA
         chartSection(d.chart);
         highlights(d.highlights);
         if (d.table) tableSection(d.table);
-        if (d.days) expenses(d.days, d.contTitle || d.bannerTitle);
+        if (d.days) expenses(d.days, d.contTitle || d.bannerTitle, d.daysTitle || 'All expenses');
       }
       footers(d.footer);
       var out = { blob: doc.output('blob'), pages: doc.getNumberOfPages() };

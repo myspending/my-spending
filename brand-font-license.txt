@@ -1,6 +1,6 @@
 The Lime theme uses two open fonts, each subset to the few letters it shows:
 - brand-my.woff2: Unbounded (Black), for "my".
-- brand-sp.woff2: Sora (ExtraBold), for "spending".
+- brand-sp.woff2: Sora (ExtraBold), lowercase letters, for "spending", "ledger" and "donation".
 
 === Unbounded ===
 Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
