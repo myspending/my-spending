@@ -1,0 +1,31 @@
+My Spending %VERSION%
+=================
+
+شنو هذا الملف؟
+--------------
+هذا برنامجك كامل، للاحتياط: البرنامج الجاهز، والكود المصدري، والاختبارات، والشرح.
+
+- مجلد "Ready app": البرنامج الجاهز، نفس المنشور على الموقع. ما يفتح بالضغط عليه، لازم ينرفع على موقع.
+- مجلد "Source": الكود المصدري وكل شي يحتاجه أي مبرمج أو ذكاء صناعي حتى يكمل عليه.
+
+إذا حبيت تنتقل لذكاء صناعي ثاني
+--------------------------------
+1. افتح محادثة جديدة عنده وارفع ملف ZIP كامل.
+2. انسخ له هذا النص:
+
+   This ZIP is my app "My Spending". Read Source/README.md first, then Source/NOTES.md, before changing anything.
+   Follow the rules in them. Never ask me for my GitHub token and never put my real data in the code.
+
+3. النشر على نفس الموقع يحتاج دخول على حسابك في GitHub (المستودع myspending/my-spending).
+
+مهم
+----
+- مصاريفك وتبرعاتك وديونك مو داخل هذا الملف. احفظها بنفسك من البرنامج:
+  Settings > Backup and sync > Save backup file
+- الـ token مو موجود هنا. لا ترسله لأي أحد ولا لأي ذكاء صناعي.
+
+
+In English
+----------
+"Ready app" is the built app (static files, needs a web host). "Source" is everything needed to change, test and
+publish it: start with Source/README.md, then Source/NOTES.md. No personal data and no tokens are in here.

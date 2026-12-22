@@ -1,0 +1,136 @@
+# 2.3: My Ledger, two save buttons with USD/IQD values, Details totals, Today/Yesterday/Recent, themes, sync of the ledger.
+import os
+HERE = os.path.dirname(os.path.abspath(__file__))   # this folder
+ROOT = os.path.dirname(HERE)                         # the project folder
+import asyncio, json, re
+from playwright.async_api import async_playwright
+exec(open(HERE + '/test2.py').read().split("async def main():")[0])
+FX = {"parallel": {"buy": 1682.5, "sell": 1682.5, "publishedAt": "2026-12-17T20:11:36.000Z"}, "official": {"cbi": 1510, "confirmed": "2026-10-07"}}
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
+        ctx = await new_ctx(b)
+        await ctx.route('https://iraqsm.com/**', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps(FX), headers={'access-control-allow-origin': '*'}))
+        await ctx.route('https://raw.githubusercontent.com/**', lambda r: r.abort())
+        pg = await ctx.new_page(); watch(pg, 'ledger')
+        await pg.goto(URL); await pg.wait_for_selector('.ob')
+        await pg.evaluate("window.__ms.state = window.__seed2({ months: 2 })")
+        await pg.evaluate("(() => { Object.assign(window.__ms.state.settings, { appearance: 'light', intro: 'off', rates: { at: Date.now(), date: '2026-12-11', src: 'test', usd: { USD: 1, EGP: 54.238, IQD: 1514.67, EUR: 0.8571 } } }); window.__ms.persistNow(); window.__ms.render(); })()")
+        q = await pg.evaluate("window.__ms.refreshIqd(true).then(q => q.mid)")
+        check(q == 1682.5, f'market rate read from IQWealth: {q}')
+        print('1. Home: the Ledger card behind the spending card')
+        check('ledger' in await pg.locator('.pk[data-v="ledger"]').inner_text(), 'a strip behind the card says "my ledger"')
+        await pg.click('.pk[data-v="ledger"]', position={'x': 60, 'y': 20}); await pg.wait_for_timeout(150)
+        check(await pg.evaluate("window.__ms.ui.ledger") is True, 'tapping it opens the Ledger')
+        check(await pg.locator('header.lt h1').inner_text() == 'Ledger', 'header says Ledger')
+        check('No books yet' in await pg.inner_text('#view'), 'empty state when there are no books')
+        print('2. A book and its debts')
+        await pg.click('header [data-act="newBook"]'); await pg.wait_for_selector('#bookName')
+        await pg.fill('#bookName', 'Ahmed'); await pg.click('[data-act="saveBook"]'); await wait_sheet_gone(pg)
+        check('Me & Ahmed' in await pg.inner_text('#view'), 'the book shows on the Ledger')
+        await pg.click('[data-act="openBook"]'); await pg.wait_for_timeout(150)
+        async def add(dir_, amt, cur, note):
+            await pg.click(f'.lg-add [data-dir="{dir_}"]'); await pg.wait_for_selector('#dbtAmt')
+            await pg.fill('#dbtAmt', amt)
+            if cur: await pg.click(f'#dbtCur [data-c="{cur}"]')
+            await pg.fill('#dbtNote', note)
+            fx = await pg.inner_text('#dbtFx')
+            await pg.click('#dbtSave'); await wait_sheet_gone(pg)
+            return fx
+        fx = await add('out', '1000', 'EGP', 'Cairo trip')
+        check('18.44' not in fx and '18 USD' in fx, f'≈ USD shown while typing: {fx!r}')
+        fx = await add('out', '50000', 'IQD', 'Phone screen')
+        check('30 USD' in fx and 'market' in fx, f'IQD goes through USD at the market rate: {fx!r}')
+        await add('in', '500', 'EGP', 'Lunch')
+        s = await st(pg)
+        es = s['ledger']['entries']
+        check(len(es) == 3 and {e['dir'] for e in es} == {'out', 'in'} and all(e['b'] == s['ledger']['books'][0]['id'] for e in es), '3 entries saved in the book')
+        card = await pg.inner_text('.pc')
+        check('Ahmed gave you' in card and 'You gave Ahmed' in card and '48' in card and '9.22' in card and 'You will get back' in card and '39 USD' in card, f'person card: both sides and the net ({card.split(chr(10))})')
+        check(await pg.evaluate("getComputedStyle(document.querySelector('.pc-net')).color") == 'rgb(19, 128, 63)', 'net in green when you get back')
+        for look, sel in [('table', '.pc-table .pt-tot'), ('big', '.pc-big .pcb-v.g'), ('card', '.pc-card .pc-cols')]:
+            await pg.evaluate(f"(() => {{ window.__ms.state.settings.personCard = '{look}'; window.__ms.refresh(); }})()")
+            check(await pg.locator(sel).count() == 1, f'person card style {look}')
+        card = await pg.inner_text('#view .lgc') if await pg.locator('#view .lgc').count() else ''
+        print('3. Giving back')
+        row = pg.locator('.row.dbt', has_text='Cairo trip')
+        await row.locator('.stl').click(); await pg.wait_for_selector('[data-act="settleAll"]')
+        check('Did Ahmed give it back?' in await pg.inner_text('.sheet .sh-head'), 'asks if Ahmed gave it back')
+        await pg.click('[data-act="settleAll"]'); await wait_sheet_gone(pg)
+        check('Settled' in await pg.inner_text('#view') and await pg.locator('.row.dbt.paid').count() == 1, 'settled debt moves to Settled, crossed out')
+        await pg.locator('.row.dbt', has_text='Phone screen').locator('.stl').click(); await pg.wait_for_selector('#partBtn')
+        await pg.click('#partBtn'); await pg.fill('#partAmt', '20000'); await pg.click('#partBtn'); await wait_sheet_gone(pg)
+        sub = await pg.locator('.row.dbt', has_text='Phone screen').locator('.row-s').inner_text()
+        check('20,000 back' in sub and '30,000 left' in sub, f'part given back: {sub}')
+        await pg.locator('.row.dbt.paid .stl').click(); await pg.wait_for_selector('[data-act="confirmOk"]')
+        await pg.click('[data-act="confirmOk"]'); await wait_sheet_gone(pg)
+        check(await pg.locator('.row.dbt.paid').count() == 0, 'a settled debt can be marked as not settled again')
+        print('4. Looks and opening by swipe')
+        await pg.click('.nb-back') if await pg.locator('.nb-back').count() else None
+        await pg.wait_for_timeout(150)
+        for look, sel in [('wallet', '.bstack .cs.pa'), ('notebook', '.nb2'), ('balance', '.bc'), ('tiles', '.tg4 .tl')]:
+            await pg.evaluate(f"(() => {{ window.__ms.state.settings.ledgerLook = '{look}'; window.__ms.render(); }})()")
+            check(await pg.locator(sel).count() >= 1, f'books look {look}')
+        await pg.evaluate("(() => { window.__ms.state.settings.ledgerOpen = 'swipe'; window.__ms.ui.ledger = false; window.__ms.render(); })()")
+        check(await pg.locator('#deck .mc').count() == 3, 'swipe mode: three cards side by side')
+        await pg.evaluate("(() => { const d = document.getElementById('deck'); d.scrollLeft = d.children[1].offsetLeft - d.children[0].offsetLeft; })()"); await pg.wait_for_timeout(450)
+        check(await pg.evaluate("window.__ms.ui.ledger") is True and await pg.locator('header.lt h1').inner_text() == 'Ledger', 'swiping to the second card opens the Ledger')
+        await pg.evaluate("document.getElementById('deck').scrollLeft = 0"); await pg.wait_for_timeout(450)
+        check(await pg.evaluate("window.__ms.ui.ledger") is False, 'swiping back shows the spending again')
+        await pg.evaluate("(() => { window.__ms.state.settings.ledgerOpen = 'behind'; window.__ms.render(); })()")
+        print('5. Expenses keep USD and IQD; two save buttons')
+        await pg.click('.tb-add'); await pg.wait_for_selector('.sheet.full.shown')
+        await keypad(pg, '50'); await pg.click('.ag[data-cat="groceries"]')
+        fxt = await pg.inner_text('#addFx')
+        check('0.92 USD' in fxt and '1,551' in fxt and '1,438' in fxt, f'Add shows USD and IQD, cash and card: {fxt!r}')
+        check(await pg.locator('#saveCard').is_visible() and 'Paid cash' in await pg.inner_text('#saveBtn'), 'two buttons: Paid cash and Iraqi card')
+        await pg.click('#saveBtn'); await wait_sheet_gone(pg)
+        await pg.click('.tb-add'); await pg.wait_for_selector('.sheet.full.shown')
+        await keypad(pg, '50'); await pg.click('.ag[data-cat="coffee"]'); await pg.click('#saveCard'); await wait_sheet_gone(pg)
+        s = await st(pg)
+        cur_p = [x for x in s['periods'] if x['end'] is None][0]
+        fxs = sorted([it['fx'] for it in cur_p['items'] if it.get('fx')], key=lambda f: f['m'])
+        check(len(fxs) == 2 and fxs[0]['m'] == 'card' and fxs[0]['iqd'] == 1438 and fxs[1]['m'] == 'cash' and fxs[1]['iqd'] == 1551 and fxs[1]['usd'] == 0.92, f'saved values: {fxs}')
+        check(sum(1 for it in cur_p['items'] if it.get('fx')) == 2, 'older expenses have no USD/IQD values')
+        print('6. Details totals, Recent by day')
+        await pg.click('#view .mc[data-act="openPeriod"]'); await pg.wait_for_timeout(200)
+        det = await pg.inner_text('#view')
+        check('TOTALS' in det.upper() and '1.84 USD' in det and '2,989 IQD' in det and 'count 2 of' in det, 'Details: totals in EGP, USD and IQD with a note')
+        await pg.click('.nb-back'); await pg.wait_for_timeout(150)
+        heads = await pg.locator('.h-recent .dh h2').all_inner_texts()
+        check(heads[:1] == ['Today'] and 'Yesterday' in heads, f'Recent split by day: {heads}')
+        print('7. Themes')
+        await tab(pg, 'settings')
+        await pg.click('[data-act="themes"]'); await pg.wait_for_timeout(200)
+        n = await pg.locator('.row.thm [data-act="look"]').count()
+        check(n == 12, f'12 themes on the Theme page ({n})')
+        await pg.click('[data-act="look"][data-v="ocean"]'); await pg.wait_for_timeout(200)
+        check(await pg.evaluate("document.documentElement.dataset.look") == 'ocean' and (await st(pg))['settings']['cardColor'] == 'sapphire', 'Ocean theme with the Sapphire card')
+        bg = await pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()")
+        check(bg.upper() == '#EAF3F8', f'Ocean background {bg}')
+        await pg.click('[data-act="lookHide"][data-v="rose"]'); await pg.wait_for_timeout(150)
+        check(await pg.locator('[data-act="look"][data-v="rose"]').count() == 0 and await pg.locator('[data-act="lookShow"][data-v="rose"]').count() == 1, 'a theme can be removed')
+        await pg.click('[data-act="lookShow"][data-v="rose"]'); await pg.wait_for_timeout(150)
+        check(await pg.locator('[data-act="look"][data-v="rose"]').count() == 1, 'and added back')
+        await pg.click('[data-act="look"][data-v="midnight"]'); await pg.wait_for_timeout(200)
+        check(await pg.evaluate("document.documentElement.dataset.theme") == 'dark', 'Midnight is always dark')
+        await pg.click('[data-act="look"][data-v="classic"]'); await pg.wait_for_timeout(200)
+        await tab(pg, 'settings')
+        check(await pg.evaluate("document.documentElement.dataset.theme") == 'light', 'back to Classic: the chosen appearance again')
+        check('Ledger' in await pg.inner_text('#view') and await pg.locator('[data-act="ledgerOpen"]').count() == 2, 'Settings has the Ledger group')
+        print('8. Sync of the ledger')
+        r = await pg.evaluate("""(() => {
+          const ms = window.__ms, L = JSON.parse(JSON.stringify(ms.state)), R = JSON.parse(JSON.stringify(ms.state));
+          const e0 = R.ledger.entries[0]; e0.note = 'edited on the iPad'; e0.u = Date.now() + 5000;
+          R.ledger.books.push({ id: 'bk2', name: 'Sara', col: 4, c: Date.now(), u: Date.now() + 5000 });
+          R.ledger.entries.push({ id: 'en2', b: 'bk2', dir: 'out', amt: 75000000, cur: 'IQD', note: 'x', ts: Date.now(), c: Date.now(), u: Date.now() + 5000 });
+          const gone = L.ledger.entries[1].id; L.ledger.entries.splice(1, 1); L.sync.del.e = { [gone]: Date.now() + 9000 };
+          const M = ms.mergeStates(L, R);
+          return { books: M.ledger.books.map(b => b.name), n: M.ledger.entries.length, note: M.ledger.entries.find(e => e.id === e0.id).note, gone: !M.ledger.entries.some(e => e.id === gone), same: ms.syncSig(M) === ms.syncSig(ms.mergeStates(M, M)) };
+        })()""")
+        check(r['books'] == ['Ahmed', 'Sara'] and r['n'] == 3 and r['note'] == 'edited on the iPad' and r['gone'] and r['same'], f'merge: newer edits win, new books come over, deletions stay deleted ({r})')
+        r2 = await pg.evaluate("(() => { const n = window.__ms.normalize(JSON.parse(JSON.stringify(window.__ms.state))); return [n.ledger.books.length, n.ledger.entries.length, n.periods.some(p => p.items.some(i => i.fx))]; })()")
+        check(r2 == [1, 3, True], f'backup keeps the ledger and the USD/IQD values {r2}')
+        await b.close()
+    print('FAILS:', fails or 'none', '| page errors:', len(errors)); [print('  ', e) for e in errors[:8]]
+asyncio.run(main())
