@@ -1,8 +1,8 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.5.0';
+const VERSION = '2.5.1';
 // shown in the app by Check for updates: the day this version was made (filled in by the build) and what is new
-const RELEASED = '2026-12-22';
-const NOTES = 'New card: My Donation. Start a period and add what you give, in any currency. The total shows with its value in USD and IQD. End a period and a new one starts; old ones stay saved.|Home now has three cards: swipe, or tap a card behind, to move between My Spending, My Ledger and My Donation. Their settings are in Settings > Cards on Home.|Safer sync: what you add on one device is kept even if another device just removed its period or book, and a wrong clock on one device cannot undo newer changes.|Security: the app runs only its own code, checks every backup file, synced copy and app file before using it, and talks only to GitHub and the rate sites.|GitHub sync stops and tells you if your backup repository ever becomes public. Erase all data now removes every leftover copy.|Expenses in Iraqi dinar are now converted at the market rate, or at your own rate if you set one.|Fixed: the rate box in Exchange rates, the Connected line in Backup and sync, and the category color dots were not drawn right.';
+const RELEASED = '2026-12-23';
+const NOTES = 'Categories sort themselves when you add an expense: what you use most comes first. What you have not used for 2 months waits under More, and comes back when you use it.|Prefer your own order? Settings > Categories > My order.|Clearer icons for categories that came from an import, like Transportation and Parking.';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',
@@ -25,8 +25,8 @@ const FILES = [
 // something else changed (another site on the same address can reach it) is never run: it is downloaded again.
 const SUMS = {
   'index.html': 'DtKQ7Pq8PVwdSHOUix12JwoMQ3jPG8IYS0JEK6hjcdk=',
-  'app.css': 'R5SuoBY1VY4KEy5K5F2IyAuvJD+Kn/KzmgtbNHuM/nI=',
-  'app.js': 'JHAdHNPTrbUu7RXYGEXT8oPB3PIuihAIRMcOyCy9VBY=',
+  'app.css': 'nFeUcWjwJyAqm1inz5Wjf2rZXq8+NV/yP4JuK5FSXX8=',
+  'app.js': 'RBwuZo9ICodcVnII/jzl1JxeN2R5to+P6vyMi1W//XA=',
   'pdf.js': 'dqvnwo3P3vyHPFK/LYDaP3Kwny9EP0ViXM0zpmekH9w=',
   'pdfread.js': 'ROxvARAn7nd5E4a2bBSHal/CniC/BDPAfGcm//chK3I=',
   'pdfread-worker.js': 'vYiAUXiibHKduMAQeltjDLkA7AcPTYx1KaPkVTCv1B0=',

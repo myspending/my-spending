@@ -6,9 +6,9 @@
 // never run inside another page: it could be used to trick you into tapping things here
 if (window.top !== window.self) { document.documentElement.innerHTML = '<body><p style="font:17px system-ui;padding:24px">Open My Spending in its own window.</p></body>'; return; }
 
-const VERSION = '2.5.0';
-const RELEASED = '2026-12-22';   // the day this version was made (filled in by the build)
-const NOTES = 'New card: My Donation. Start a period and add what you give, in any currency. The total shows with its value in USD and IQD. End a period and a new one starts; old ones stay saved.|Home now has three cards: swipe, or tap a card behind, to move between My Spending, My Ledger and My Donation. Their settings are in Settings > Cards on Home.|Safer sync: what you add on one device is kept even if another device just removed its period or book, and a wrong clock on one device cannot undo newer changes.|Security: the app runs only its own code, checks every backup file, synced copy and app file before using it, and talks only to GitHub and the rate sites.|GitHub sync stops and tells you if your backup repository ever becomes public. Erase all data now removes every leftover copy.|Expenses in Iraqi dinar are now converted at the market rate, or at your own rate if you set one.|Fixed: the rate box in Exchange rates, the Connected line in Backup and sync, and the category color dots were not drawn right.';   // what is new in this version, one line per |
+const VERSION = '2.5.1';
+const RELEASED = '2026-12-23';   // the day this version was made (filled in by the build)
+const NOTES = 'Categories sort themselves when you add an expense: what you use most comes first. What you have not used for 2 months waits under More, and comes back when you use it.|Prefer your own order? Settings > Categories > My order.|Clearer icons for categories that came from an import, like Transportation and Parking.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -87,6 +87,7 @@ const P = {
   package: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/>',
   plane: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
   bed: '<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/>',
+  parking: '<circle cx="12" cy="12" r="10"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>',
   bus: '<path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>',
   train: '<path d="M8 3.1V7a4 4 0 0 0 8 0V3.1"/><path d="m9 15-1-1"/><path d="m15 15 1-1"/><path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z"/><path d="m8 19-2 3"/><path d="m16 19 2 3"/>',
   bike: '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>',
@@ -126,7 +127,7 @@ const P = {
 };
 // icons a category can use (order shown in the icon picker)
 const CAT_ICONS = ['cart', 'utensils', 'fuel', 'coffee', 'car', 'bag', 'receipt', 'pill', 'clapper', 'book', 'house', 'package',
-  'plane', 'bed', 'bus', 'train', 'bike', 'gift', 'shirt', 'heart', 'baby', 'paw', 'dumbbell', 'scissors', 'wrench', 'hammer',
+  'plane', 'bed', 'bus', 'train', 'bike', 'parking', 'gift', 'shirt', 'heart', 'baby', 'paw', 'dumbbell', 'scissors', 'wrench', 'hammer',
   'wifi', 'phone', 'laptop', 'tv', 'music', 'game', 'camera', 'ticket', 'wine', 'apple', 'zap', 'droplet', 'flame', 'umbrella',
   'briefcase', 'grad', 'steth', 'bank', 'card', 'piggy', 'key', 'pin', 'smile', 'globe', 'tag', 'coins'];
 const svg = (paths, size = 20, sw = 2, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -333,6 +334,7 @@ const defSettings = () => ({
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
   hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqdMine: 0, iqd: null, personCard: 'card', swapAnim: 'rise', donColor: 'emerald',
+  catSort: 'use', iconFix: true,      // data from before 2.5.1 has no iconFix: see fixIcons
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
@@ -390,6 +392,8 @@ function normSettings(st) {
   d.changedAt = okWhen(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
   if (LOOKS.some(l => l[0] === st.look)) d.look = st.look;
+  if (st.catSort === 'mine') d.catSort = 'mine';
+  d.iconFix = !!st.iconFix;
   if (Array.isArray(st.hiddenLooks)) d.hiddenLooks = st.hiddenLooks.filter(k => k !== 'classic' && LOOKS.some(l => l[0] === k));
   if (st.ledgerOpen === 'swipe') d.ledgerOpen = 'swipe';
   if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
@@ -665,6 +669,44 @@ const catName = id => catById(id).name;
 const catGrad = c => { const p = PAL[c.color] || PAL[13]; return `--a:${p[0]};--b:${p[1]}`; };
 const catSolid = c => (PAL[c.color] || PAL[13])[1];
 const catLight = c => (PAL[c.color] || PAL[13])[0];
+/* ---------------- which categories come first when you add an expense ----------------
+ * "use": the ones used most in the last 2 months first, at most CAT_MAX. The others (not used for 2 months, or kept there by
+ *        hand) wait under More and come back by themselves when they are used.
+ * "mine": the order from Settings \u203a Categories. Only the ones kept there by hand are under More. */
+const CAT_DAYS = 60, CAT_MAX = 11, CAT_FEW = 12;
+function catUse() {
+  const n = new Map(), last = new Map(), ever = new Set(), today = sod(Date.now());
+  let ref = 0, total = 0;
+  for (const p of S.periods) for (const it of p.items) { ever.add(it.cat); if (it.ts > ref) ref = it.ts; }
+  // counted back from the last expense, so nothing changes while the app is not used
+  const from = Math.min(sod(ref), today) - CAT_DAYS * DAY;
+  for (const p of S.periods) for (const it of p.items) {
+    if (it.ts < from) continue;
+    total++;
+    n.set(it.cat, (n.get(it.cat) || 0) + 1);
+    if (it.ts > (last.get(it.cat) || 0)) last.set(it.cat, it.ts);
+  }
+  return { n, last, ever, total };
+}
+// keep: a category that must be in the first list, because it is chosen now
+function catLists(keep) {
+  const u = catUse(), all = S.categories, open = all.filter(c => !c.hidden);
+  const byUse = (a, b) => (u.n.get(b.id) || 0) - (u.n.get(a.id) || 0) || (u.last.get(b.id) || 0) - (u.last.get(a.id) || 0);
+  let main, max = Infinity;
+  if (S.settings.catSort === 'mine') main = open;
+  else {
+    const sorted = open.slice().sort(byUse);       // the same use: the own order decides
+    if (u.total < CAT_FEW) main = sorted;          // too early to tell what is used
+    else {
+      const fresh = sorted.filter(c => !u.ever.has(c.id) && (c.u || 0) > Date.now() - 7 * DAY);      // just made
+      max = CAT_MAX;
+      main = sorted.filter(c => u.n.has(c.id)).slice(0, Math.max(0, max - fresh.length)).concat(fresh.slice(0, max));
+    }
+  }
+  const k = keep && !main.some(c => c.id === keep) && all.find(c => c.id === keep);
+  if (k) main = main.slice(0, max - 1).concat(k);
+  return { main, rest: all.filter(c => !main.includes(c)).sort(byUse), use: u };
+}
 function catIcon(id, size = 36, glyph = 19, r) {
   const c = catById(id);
   r = r == null ? Math.round(size * 0.29) : r;
@@ -1360,9 +1402,14 @@ function openAdd(item, period, opts = {}) {
 function drawAddCats() {
   const a = addState, box = $('#addCats');
   if (!a || !box) return;
-  const list = S.categories.filter(c => !c.hidden || c.id === a.cat);
-  box.innerHTML = list.map(c => `<button class="ag" data-act="pickCat" data-cat="${c.id}" aria-pressed="${c.id === a.cat}">${catIcon(c.id, 48, 23)}<span>${esc(c.name)}</span></button>`).join('') +
-    `<button class="ag new" data-act="newCat" data-from="add"><span class="sq">${ic('plus', 22, 2.2)}</span><span>New</span></button>`;
+  const { main, rest } = catLists(a.cat), big = main.length < 12;       // with More or New: 3 rows of 4
+  const tile = c => `<button class="ag" data-act="pickCat" data-cat="${c.id}" aria-pressed="${c.id === a.cat}">${catIcon(c.id, big ? 54 : 48, big ? 26 : 23)}<span>${esc(c.name)}</span></button>`;
+  const add = `<button class="ag new" data-act="newCat" data-from="add"><span class="sq">${ic('plus', 22, 2.2)}</span><span>New</span></button>`;
+  const more = `<button class="ag more" data-act="catMore" aria-label="More categories"><span class="sq">${ic('more', 24, 2.6)}</span><span>More</span></button>`;
+  box.classList.toggle('big', big);
+  box.innerHTML = main.map(tile).join('') + (!rest.length ? add : !a.more ? more : `<p class="ag-h">More categories</p>${rest.map(tile).join('')}${add}`);
+  // a long name gets smaller letters before it is cut
+  for (const el of $$('.ag>span:last-child', box)) for (let px = big ? 12 : 11.5; el.scrollWidth > el.clientWidth && px > 9; px -= .5) el.style.fontSize = px - .5 + 'px';
 }
 function resolveRate() {
   const a = addState, p = byId(a.pid);
@@ -1540,8 +1587,8 @@ function openCatSheet(id, from) {
     <p class="gl">Name</p><div class="list"><input id="catName" class="field in-list" type="text" maxlength="30" dir="auto" autocomplete="off" placeholder="e.g. Travel" value="${esc(e.name)}"></div>
     <p class="gl">Color</p><div class="dots">${PAL.map((x, i) => `<button class="dot" data-act="catColor" data-i="${i}" style="background:linear-gradient(180deg,${x[0]},${x[1]})" aria-label="Color ${i + 1}"></button>`).join('')}</div>
     <p class="gl">Icon</p><div class="igr">${CAT_ICONS.map(n => `<button class="ig" data-act="catIcon" data-i="${n}" aria-label="${n}">${ic(n, 21, 1.9)}</button>`).join('')}</div>
-    ${c ? `<div class="list mt"><div class="row set"><span class="row-b"><span class="row-t">Show in Add expense</span></span>${toggle(!e.hidden, 'catHide')}</div></div>
-      ${c.id !== 'other' ? `<button class="btn red mt" data-act="catDelete">${ic('trash', 18, 2)}Delete category</button><p class="fn center">${count ? `Its ${plural(count, 'expense')} will move to Other.` : 'It has no expenses.'}</p>` : '<p class="fn center">\u201cOther\u201d can\u2019t be deleted. You can rename it.</p>'}` : '<p class="fn">You can rename, recolor or reorder it any time in Settings \u203a Categories.</p>'}`, { kind: 'cat', tall: true, cls: 'fit' });
+    ${c ? `${c.id !== 'other' ? `<div class="list mt"><div class="row set"><span class="row-b"><span class="row-t">Keep under More</span><span class="row-s">Not in the first list when you add an expense</span></span>${toggle(e.hidden, 'catHide')}</div></div>` : ''}
+      ${c.id !== 'other' ? `<button class="btn red mt" data-act="catDelete">${ic('trash', 18, 2)}Delete category</button><p class="fn center">${count ? `Its ${plural(count, 'expense')} will move to Other.` : 'It has no expenses.'}</p>` : '<p class="fn center">\u201cOther\u201d can\u2019t be deleted. You can rename it.</p>'}` : '<p class="fn">You can change it any time in Settings \u203a Categories.</p>'}`, { kind: 'cat', tall: true, cls: 'fit' });
   drawCatPrev();
 }
 function drawCatPrev() {
@@ -1571,7 +1618,7 @@ function saveCat() {
   }
   persist();
   closeSheet();
-  if (e.from === 'add' && addState) { addState.cat = id; drawAddCats(); updateAdd(); }
+  if (e.from === 'add' && addState) { addState.cat = id; addState.more = false; drawAddCats(); updateAdd(); }
   else { refresh(); toast(e.id ? 'Category saved' : `\u201c${name}\u201d added`); }
   if (!e.id && e.from !== 'add') withUndo(`\u201c${name}\u201d added`, before);
 }
@@ -1906,9 +1953,7 @@ function openFilter(prev) {
 function drawFilter() {
   const f = filt, box = $('#filtBody');
   if (!f || !box) return;
-  const used = new Set();
-  for (const p of S.periods) for (const it of p.items) used.add(it.cat);
-  const cats = S.categories.filter(c => used.has(c.id) || !c.hidden);
+  const { main, rest, use } = catLists(), cats = main.concat(rest).filter(c => use.ever.has(c.id) || !c.hidden);
   box.innerHTML = `<p class="gl">Time frame</p><div class="chips">${PRESETS.map(([k, l]) => `<button class="chp" data-act="filtPreset" data-k="${k}" aria-pressed="${f.preset === k}">${l}</button>`).join('')}</div>
     <p class="gl">${f.preset === 'custom' ? 'Custom dates' : 'Dates'}</p><div class="list">
       <label class="row set"><span class="row-b"><span class="row-t">From</span></span><input id="fFrom" class="date-in" type="date" max="${dateKey(Date.now())}" value="${dateKey(f.from)}"></label>
@@ -1992,16 +2037,22 @@ PAGES.cardColor = () => {
     footNote('Changes the card on Home, in Details and in the PDF report. You can change it any time.');
 };
 
-/* categories manager with drag to reorder */
+/* categories: sorted by use, or in the own order (drag to reorder) */
 PAGES.categories = () => {
-  const used = {};
-  for (const p of S.periods) for (const it of p.items) used[it.cat] = (used[it.cat] || 0) + 1;
+  const mine = S.settings.catSort === 'mine', { main, rest, use } = catLists(), times = {};
+  for (const p of S.periods) for (const it of p.items) times[it.cat] = (times[it.cat] || 0) + 1;
+  const sub = c => {
+    const n = mine ? times[c.id] : use.n.get(c.id);
+    return (n ? `Used ${plural(n, 'time')}${mine ? '' : ' in 2 months'}` : !times[c.id] ? 'Not used yet' : 'Not used for 2 months') + (c.hidden ? ' \u00b7 kept under More' : '');
+  };
+  const row = c => `<div class="row cat-row${mine && c.hidden ? ' dim' : ''}" data-id="${c.id}">
+      <button class="row-main" data-act="editCat" data-cat="${c.id}">${catIcon(c.id, 34, 18, 10)}<span class="row-b"><span class="row-t">${esc(c.name)}</span><span class="row-s">${sub(c)}</span></span>${mine ? '' : chev()}</button>
+      ${mine ? `<span class="drag" data-drag="1" aria-label="Drag to reorder">${ic('grip', 22, 2.4)}</span>` : ''}</div>`;
   return navBar('', `<button class="nb-i" data-act="newCat" aria-label="New category">${ic('plus', 24, 2.4)}</button>`) + bigTitle('Categories') +
-    `<p class="sub-t">Hold ${ic('grip', 14, 2.6)} and drag to reorder. Tap a category to rename it or change its icon and color.</p>
-    <div class="list" id="catList">${S.categories.map(c => `<div class="row cat-row${c.hidden ? ' dim' : ''}" data-id="${c.id}">
-      <button class="row-main" data-act="editCat" data-cat="${c.id}">${catIcon(c.id, 34, 18, 10)}<span class="row-b"><span class="row-t">${esc(c.name)}</span><span class="row-s">${used[c.id] ? `Used ${plural(used[c.id], 'time')}` : 'Not used yet'}${c.hidden ? ' \u00b7 hidden' : ''}</span></span></button>
-      <span class="drag" data-drag="1" aria-label="Drag to reorder">${ic('grip', 22, 2.4)}</span></div>`).join('')}</div>` +
-    footNote('Hidden categories don\u2019t show when you add an expense, but their old expenses stay.');
+    `<div class="seg">${[['use', 'Most used first'], ['mine', 'My order']].map(([k, l]) => `<button data-act="catSort" data-v="${k}" aria-pressed="${mine === (k === 'mine')}">${l}</button>`).join('')}</div>
+    <p class="sub-t cat-t">${mine ? `Hold ${ic('grip', 14, 2.6)} and drag to reorder. Tap a category to change it.` : 'What you use most comes first when you add an expense. What you haven\u2019t used for 2 months waits under More, and comes back when you use it.'}</p>` +
+    (mine ? `<div class="list" id="catList">${S.categories.map(row).join('')}</div>` + footNote('A category you keep under More stays out of the first list. Its old expenses stay as they are.')
+      : `${groupLabel('In this order')}<div class="list">${main.map(row).join('')}</div>${rest.length ? `${groupLabel('Under More')}<div class="list">${rest.map(row).join('')}</div>` : ''}`);
 };
 let drag = null;
 function dragStart(e) {
@@ -2937,17 +2988,31 @@ function buildRows(a) {
   out.sort((x, y) => x.ts - y.ts);
   return { rows: out, total, incomeSkipped, transfers, bad, signMode };
 }
+// English words count from their first letter, so "transportation" is not a sport and "business" is not a bus
 const ICON_GUESS = [
-  [/pharm|\u0635\u064a\u062f\u0644|\u062f\u0648\u0627\u0621/i, 'pill'], [/doctor|medic|clinic|hospital|health|\u0637\u0628\u064a\u0628|\u0639\u0644\u0627\u062c|\u0645\u0633\u062a\u0634\u0641\u0649|\u0635\u062d\u0629/i, 'steth'], [/gym|sport|fitness|\u0631\u064a\u0627\u0636\u0629|\u062c\u064a\u0645/i, 'dumbbell'],
-  [/gift|\u0647\u062f\u064a/i, 'gift'], [/kid|child|baby|school|\u0627\u0637\u0641\u0627\u0644|\u0623\u0637\u0641\u0627\u0644|\u0637\u0641\u0644/i, 'baby'], [/rent|house|home|\u0627\u064a\u062c\u0627\u0631|\u0625\u064a\u062c\u0627\u0631|\u0628\u064a\u062a|\u0645\u0646\u0632\u0644/i, 'house'],
-  [/internet|wifi|\u0627\u0646\u062a\u0631\u0646\u062a|\u0625\u0646\u062a\u0631\u0646\u062a/i, 'wifi'], [/phone|mobile|\u0647\u0627\u062a\u0641|\u0645\u0648\u0628\u0627\u064a\u0644|\u062c\u0648\u0627\u0644/i, 'phone'], [/taxi|uber|careem|car|\u062a\u0643\u0633\u064a|\u062a\u0627\u0643\u0633\u064a|\u0633\u064a\u0627\u0631\u0629/i, 'car'],
-  [/travel|trip|flight|\u0633\u0641\u0631|\u0637\u064a\u0631\u0627\u0646|\u0631\u062d\u0644\u0629/i, 'plane'], [/hotel|\u0641\u0646\u062f\u0642/i, 'bed'], [/food|restaurant|lunch|dinner|\u0645\u0637\u0639\u0645|\u0627\u0643\u0644|\u0623\u0643\u0644|\u0637\u0639\u0627\u0645/i, 'utensils'],
-  [/grocer|supermarket|market|\u0633\u0648\u0628\u0631|\u0628\u0642\u0627\u0644|\u062e\u0636\u0627\u0631/i, 'cart'], [/electric|\u0643\u0647\u0631\u0628\u0627\u0621/i, 'zap'], [/water|\u0645\u0627\u0621|\u0645\u064a\u0627\u0647/i, 'droplet'], [/gas|\u063a\u0627\u0632/i, 'flame'],
-  [/fuel|petrol|benzin|\u0628\u0646\u0632\u064a\u0646|\u0648\u0642\u0648\u062f/i, 'fuel'], [/cloth|shirt|\u0645\u0644\u0627\u0628\u0633/i, 'shirt'], [/coffee|cafe|\u0642\u0647\u0648\u0629|\u0643\u0627\u0641\u064a\u0647/i, 'coffee'], [/shop|\u062a\u0633\u0648\u0642/i, 'bag'],
-  [/book|educat|course|study|\u062a\u0639\u0644\u064a\u0645|\u0643\u062a\u0628|\u062f\u0631\u0627\u0633\u0629/i, 'book'], [/cinema|movie|fun|entertain|\u0633\u064a\u0646\u0645\u0627|\u062a\u0631\u0641\u064a\u0647/i, 'clapper'], [/pet|cat|dog|\u062d\u064a\u0648\u0627\u0646/i, 'paw'],
-  [/bill|\u0641\u0627\u062a\u0648\u0631/i, 'receipt'], [/bus|metro|train|\u0645\u062a\u0631\u0648|\u0642\u0637\u0627\u0631|\u0628\u0627\u0635/i, 'bus'], [/beauty|salon|hair|\u062d\u0644\u0627\u0642|\u0635\u0627\u0644\u0648\u0646/i, 'scissors'], [/repair|fix|\u062a\u0635\u0644\u064a\u062d/i, 'wrench']
+  [/\bpharm|\u0635\u064a\u062f\u0644|\u062f\u0648\u0627\u0621/i, 'pill'], [/\b(doctor|medic|clinic|hospital|health)|\u0637\u0628\u064a\u0628|\u0639\u0644\u0627\u062c|\u0645\u0633\u062a\u0634\u0641\u0649|\u0635\u062d\u0629/i, 'steth'], [/\b(gym|sport|fitness)|\u0631\u064a\u0627\u0636\u0629|\u062c\u064a\u0645/i, 'dumbbell'],
+  [/\bgift|\u0647\u062f\u064a/i, 'gift'], [/\b(kid|child|baby|school)|\u0627\u0637\u0641\u0627\u0644|\u0623\u0637\u0641\u0627\u0644|\u0637\u0641\u0644/i, 'baby'], [/\bparking|\bgarage|\u0645\u0648\u0642\u0641|\u0645\u0648\u0627\u0642\u0641|\u0643\u0631\u0627\u062c/i, 'parking'],
+  [/\b(hotel|hostel|accommodation|lodging|airbnb)|\u0641\u0646\u062f\u0642|\u0627\u0642\u0627\u0645\u0629|\u0625\u0642\u0627\u0645\u0629|\u0633\u0643\u0646/i, 'bed'], [/\b(rent|house|home)|\u0627\u064a\u062c\u0627\u0631|\u0625\u064a\u062c\u0627\u0631|\u0628\u064a\u062a|\u0645\u0646\u0632\u0644/i, 'house'],
+  [/\b(internet|wi-?fi)|\u0627\u0646\u062a\u0631\u0646\u062a|\u0625\u0646\u062a\u0631\u0646\u062a/i, 'wifi'], [/\b(phone|mobile)|\u0647\u0627\u062a\u0641|\u0645\u0648\u0628\u0627\u064a\u0644|\u062c\u0648\u0627\u0644/i, 'phone'], [/\b(taxi|uber|careem|cars?\b)|\u062a\u0643\u0633\u064a|\u062a\u0627\u0643\u0633\u064a|\u0633\u064a\u0627\u0631\u0629/i, 'car'],
+  [/\b(travel|trip|flight)|\u0633\u0641\u0631|\u0637\u064a\u0631\u0627\u0646|\u0631\u062d\u0644\u0629/i, 'plane'], [/\b(food|restaurant|lunch|dinner)|\u0645\u0637\u0639\u0645|\u0627\u0643\u0644|\u0623\u0643\u0644|\u0637\u0639\u0627\u0645/i, 'utensils'],
+  [/\b(grocer|super ?market|market)|\u0633\u0648\u0628\u0631|\u0628\u0642\u0627\u0644|\u062e\u0636\u0627\u0631/i, 'cart'], [/\belectric|\u0643\u0647\u0631\u0628\u0627\u0621/i, 'zap'], [/\bwater|\u0645\u0627\u0621|\u0645\u064a\u0627\u0647/i, 'droplet'], [/\bgas\b|\u063a\u0627\u0632/i, 'flame'],
+  [/\b(fuel|petrol|gasoline|benzin)|\u0628\u0646\u0632\u064a\u0646|\u0648\u0642\u0648\u062f/i, 'fuel'], [/\b(cloth|shirt)|\u0645\u0644\u0627\u0628\u0633/i, 'shirt'], [/\b(coffee|cafe|caf\u00e9)|\u0642\u0647\u0648\u0629|\u0643\u0627\u0641\u064a\u0647/i, 'coffee'], [/\bshop|\u062a\u0633\u0648\u0642/i, 'bag'],
+  [/\b(book|educat|course|study)|\u062a\u0639\u0644\u064a\u0645|\u0643\u062a\u0628|\u062f\u0631\u0627\u0633\u0629/i, 'book'], [/\b(cinema|movie|fun\b|entertain)|\u0633\u064a\u0646\u0645\u0627|\u062a\u0631\u0641\u064a\u0647/i, 'clapper'], [/\b(pets?\b|cats?\b|dogs?\b)|\u062d\u064a\u0648\u0627\u0646/i, 'paw'],
+  [/\bbill|\u0641\u0627\u062a\u0648\u0631/i, 'receipt'], [/\b(bus(es)?\b|metro|train\b|transport|transit)|\u0645\u062a\u0631\u0648|\u0642\u0637\u0627\u0631|\u0628\u0627\u0635|\u0645\u0648\u0627\u0635\u0644\u0627\u062a|\u0646\u0642\u0644/i, 'bus'], [/\b(beauty|salon|hair|barber)|\u062d\u0644\u0627\u0642|\u0635\u0627\u0644\u0648\u0646/i, 'scissors'], [/\b(repair|fix)|\u062a\u0635\u0644\u064a\u062d/i, 'wrench']
 ];
 const guessIcon = name => { for (const [re, icon] of ICON_GUESS) if (re.test(name)) return icon; return 'tag'; };
+// once: categories that an earlier import left with the plain tag, or gave a wrong icon (transportation got the one for sports)
+function fixIcons() {
+  if (S.settings.iconFix) return;
+  S.settings.iconFix = true;
+  let n = 0;
+  for (const c of S.categories) {
+    if (c.icon !== 'tag' && !(c.icon === 'dumbbell' && /transport/i.test(c.name))) continue;
+    const g = guessIcon(c.name);
+    if (g !== c.icon && g !== 'tag') { c.icon = g; n++; }
+  }
+  if (n) persist(); else write();
+}
 // palette colors for new categories: unused colors first, the same in the preview and the import
 function newCatColors(n) {
   const used = new Set(S.categories.map(c => c.color)), out = [];
@@ -4391,7 +4456,20 @@ const A = {
     }, { title: 'Currency' });
   },
   pickCur(el) { const e = topSheet(); const fn = e && e.onPick; closeSheet(e); if (fn) fn(el.dataset.code); },
-  pickCat(el) { if (!addState) return; addState.cat = el.dataset.cat; updateAdd(); },
+  pickCat(el) {
+    if (!addState) return;
+    addState.cat = el.dataset.cat;
+    if (addState.more) { addState.more = false; drawAddCats(); }      // the chosen one is in the first list now
+    updateAdd();
+  },
+  catMore() {
+    if (!addState) return;
+    addState.more = true;
+    drawAddCats();
+    const box = $('.add-scroll'), h = $('#addCats .ag-h');
+    if (box && h) box.scrollTo({ top: box.scrollTop + h.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: 'smooth' });
+  },
+  catSort(el) { S.settings.catSort = el.dataset.v; write(); refresh(); },
   newCat(el) { openCatSheet(null, el.dataset.from || 'manage'); },
   when() { if (addState) openWhen(); },
   whenQuick(el) {
@@ -4450,8 +4528,8 @@ const A = {
   catHide(el) {
     if (!catEdit) return;
     catEdit.hidden = !catEdit.hidden;
-    el.classList.toggle('on', !catEdit.hidden);
-    el.setAttribute('aria-checked', String(!catEdit.hidden));
+    el.classList.toggle('on', catEdit.hidden);
+    el.setAttribute('aria-checked', String(catEdit.hidden));
   },
   catSave() { saveCat(); },
   catDelete() { deleteCat(); },
@@ -5340,6 +5418,7 @@ function splashPreview() {
 function boot() {
   S = load();
   shadow = signatures(S);
+  if (S.periods.length) fixIcons();
   if (!S.periods.length) ob.currency = S.settings.mainCurrency || 'EGP';
   buildTabbar();
   render();
