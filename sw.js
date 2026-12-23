@@ -1,8 +1,8 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.5.1';
+const VERSION = '2.6.0';
 // shown in the app by Check for updates: the day this version was made (filled in by the build) and what is new
 const RELEASED = '2026-12-23';
-const NOTES = 'Categories sort themselves when you add an expense: what you use most comes first. What you have not used for 2 months waits under More, and comes back when you use it.|Prefer your own order? Settings > Categories > My order.|Clearer icons for categories that came from an import, like Transportation and Parking.';
+const NOTES = 'New card on Home: My Card Limit. Add your bank cards by name and tap once when you withdraw. The app counts each card against the limits of your bank, shows what is left this month, and counts down to when it can withdraw again.|The limits come from the message of your bank. Change them in Settings > Bank limits.|A long Arabic note is now cut at its end, not at its start.';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',
@@ -25,8 +25,8 @@ const FILES = [
 // something else changed (another site on the same address can reach it) is never run: it is downloaded again.
 const SUMS = {
   'index.html': 'DtKQ7Pq8PVwdSHOUix12JwoMQ3jPG8IYS0JEK6hjcdk=',
-  'app.css': 'nFeUcWjwJyAqm1inz5Wjf2rZXq8+NV/yP4JuK5FSXX8=',
-  'app.js': 'RBwuZo9ICodcVnII/jzl1JxeN2R5to+P6vyMi1W//XA=',
+  'app.css': '1+uoRKr542h29NOiRcIxQCe9IuKEp3AAF5oeYHHqhjg=',
+  'app.js': '8RCHMjXD1dTn8p9kAkvpMU628tpLuhyssCj7nOAKiZo=',
   'pdf.js': 'dqvnwo3P3vyHPFK/LYDaP3Kwny9EP0ViXM0zpmekH9w=',
   'pdfread.js': 'ROxvARAn7nd5E4a2bBSHal/CniC/BDPAfGcm//chK3I=',
   'pdfread-worker.js': 'vYiAUXiibHKduMAQeltjDLkA7AcPTYx1KaPkVTCv1B0=',
