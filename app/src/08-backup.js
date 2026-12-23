@@ -45,6 +45,7 @@ function confirmRestore(data, source) {
   const first = data.periods[0].start, curN = countAll(S), more = [];
   if (countDebts(data)) more.push(plural(countDebts(data), 'Ledger entry', 'Ledger entries'));
   if (countGifts(data)) more.push(plural(countGifts(data), 'donation'));
+  if (data.lim.cards.length) more.push(`${plural(data.lim.cards.length, 'bank card')} with ${plural(countOuts(data), 'withdrawal')}`);
   const c = data.periods.find(p => p.end == null) || data.periods[data.periods.length - 1];
   openSheet(`${head(source === 'gh' ? `Replace this ${deviceName()}’s data with GitHub’s?` : 'Restore this backup?')}
     <div class="stats in-sheet"><div><span class="k">Expenses</span><span class="v">${n.toLocaleString('en-US')}</span></div>
@@ -295,6 +296,16 @@ function mergeStates(L, R) {
   const used = new Set(entries.map(e => e.b));
   const books = Array.from(lb.values()).map(b => JSON.parse(JSON.stringify(b))).filter(b => stays('b', b, used.has(b.id) ? 1 : 0)).sort((a, b) => (a.c || 0) - (b.c || 0));
   M.ledger = { books, entries };
+  // My Card Limit: newest version of each card and withdrawal, and the bank's limits as they were changed last
+  const kc = new Map(), kw = new Map(), copy = x => JSON.parse(JSON.stringify(x));
+  for (const st of [L, R]) {
+    const g = st.lim || blankLim();
+    for (const k of g.cards) { const c = kc.get(k.id); if (!c || newer(c, k)) kc.set(k.id, k); }
+    for (const w of g.outs) { const c = kw.get(w.id); if (!c || newer(c, w)) kw.set(w.id, w); }
+  }
+  const outs = Array.from(kw.values()).filter(w => kc.has(w.k) && !gone('w', w.id, w.u)).map(copy), usedK = new Set(outs.map(w => w.k));
+  const lr = (L.lim || blankLim()).rules, rr = (R.lim || blankLim()).rules;
+  M.lim = { cards: Array.from(kc.values()).map(copy).filter(k => stays('k', k, usedK.has(k.id) ? 1 : 0)).sort((a, b) => (a.c || 0) - (b.c || 0)), outs, rules: copy(newer(lr, rr) ? rr : lr) };
   // settings shared by all devices (card color, main currency, favorites, your exchange rates)
   const ls = (L.sync && L.sync.setU) || 0, rs = (R.sync && R.sync.setU) || 0;
   if (rs > ls) for (const k of SHARED_SETTINGS) if (R.settings[k] !== undefined) M.settings[k] = JSON.parse(JSON.stringify(R.settings[k]));
@@ -306,6 +317,10 @@ function ledgerSig(st) {
   const g = st.ledger || { books: [], entries: [] }, by = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   return [g.books.map(b => [b.id, b.u || 0, b.name, b.col, b.end || 0]).sort(by), g.entries.map(e => [e.id, e.u || 0, e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]).sort(by)];
 }
+function limSig(st) {
+  const g = st.lim || blankLim(), by = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  return [g.cards.map(k => [k.id, k.u || 0, k.name, k.col, k.pre || 0]).sort(by), g.outs.map(w => [w.id, w.u || 0, w.k, w.amt, w.cur, w.iqd, w.ts, w.x || 0]).sort(by), sigRules(g.rules), g.rules.u || 0];
+}
 function periodsSig(list) {
   const items = [], by = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   const per = list.map(p => { for (const it of p.items) items.push([it.id, p.id, it.u || 0, it.amt, it.cat || '', it.note, it.ts, it.oc || '', it.oa || 0, it.fx ? [it.fx.m, it.fx.usd, it.fx.iqd] : 0]); return [p.id, p.u || 0, p.name, p.start, p.end, p.currency, p.gaps || null]; });
@@ -314,7 +329,7 @@ function periodsSig(list) {
 function syncSig(st) {
   const del = {};
   for (const t of SYNC_TYPES) del[t] = Object.keys((st.sync && st.sync.del[t]) || {}).sort().map(k => [k, st.sync.del[t][k]]);
-  return JSON.stringify([ledgerSig(st), periodsSig(st.periods), periodsSig(st.don ? st.don.periods : []), st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
+  return JSON.stringify([ledgerSig(st), limSig(st), periodsSig(st.periods), periodsSig(st.don ? st.don.periods : []), st.categories.map(c => [c.id, c.u || 0, c.name, c.icon, c.color, c.hidden]), SHARED_SETTINGS.map(k => st.settings[k]), del, st.sync ? [st.sync.orderU, st.sync.setU] : 0]);
 }
 // put merged data in place (not a local edit: nothing gets new change times)
 function applyMerged(M) {

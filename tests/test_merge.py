@@ -39,8 +39,14 @@ SIM = r"""(async (from, to, OPS) => {
       settle: s => { const e = pick(s.ledger.entries.concat([null])); if (e) { e.paid = e.amt; e.pd = clock; } },
       delDebt: s => { if (s.ledger.entries.length) doom(s.ledger.entries.splice(int(s.ledger.entries.length), 1)); },
       delBook: s => { const b = pick(s.ledger.books.concat([null])); if (b) { doom(s.ledger.entries.filter(e => e.b === b.id)); s.ledger.entries = s.ledger.entries.filter(e => e.b !== b.id); s.ledger.books = s.ledger.books.filter(x => x !== b); } },
+      card: s => { s.lim.cards.push({ id: `k${seed}_${++n}`, name: 'K' + n, col: 1, c: Date.now() }); },
+      out: s => { if (s.lim.cards.length) { const o = { id: `w${seed}_${++n}`, k: pick(s.lim.cards).id, amt: 400000, cur: 'EGP', iqd: 115048, ts: clock, c: Date.now() }; s.lim.outs.push(o); alive.set(o.id, 'w'); } },
+      editOut: s => { const w = pick(s.lim.outs.concat([null])); if (w) { if (rnd() < .5) w.iqd += 1; else w.k = pick(s.lim.cards).id; } },
+      delOut: s => { if (s.lim.outs.length) doom(s.lim.outs.splice(int(s.lim.outs.length), 1)); },
+      delCard: s => { const k = pick(s.lim.cards.concat([null])); if (k) { doom(s.lim.outs.filter(w => w.k === k.id)); s.lim.outs = s.lim.outs.filter(w => w.k !== k.id); s.lim.cards = s.lim.cards.filter(x => x !== k); } },
+      rules: s => { s.lim.rules.week = 100000 * (1 + int(20)); s.lim.rules.n = [[1 + int(5), 4]]; },
       delCat: s => { const c = pick(s.categories.filter(c => c.id !== 'other')); if (c) { for (const p of s.periods) for (const i of p.items) if (i.cat === c.id) i.cat = 'other'; s.categories = s.categories.filter(x => x !== c); } } };
-    const often = ['add', 'add', 'add', 'add', 'give', 'give', 'give', 'edit', 'edit', 'debt', 'debt', ...Object.keys(ops)];
+    const often = ['add', 'add', 'add', 'add', 'give', 'give', 'give', 'edit', 'edit', 'debt', 'debt', 'out', 'out', 'out', ...Object.keys(ops)];
     try {
       for (let k = 0; k < OPS; k++) {
         clock += 1 + int(rnd() < .5 ? 5000 : 2 * D); const d = pick(devs);
@@ -49,7 +55,7 @@ SIM = r"""(async (from, to, OPS) => {
       }
       let rounds = 0, wrote = true; while (wrote && rounds < 12) { rounds++; wrote = false; for (const d of devs) { clock += 1000; if (sync(d)) wrote = true; } }
       const sigs = devs.map(d => m.syncSig(m.normalize(copy(d.st)))), s = devs[0].st, have = new Map(), why = [];
-      for (const l of [s.periods.flatMap(p => p.items), s.don.periods.flatMap(p => p.items), s.ledger.entries]) for (const i of l) have.set(i.id, (have.get(i.id) || 0) + 1);
+      for (const l of [s.periods.flatMap(p => p.items), s.don.periods.flatMap(p => p.items), s.ledger.entries, s.lim.outs]) for (const i of l) have.set(i.id, (have.get(i.id) || 0) + 1);
       if (wrote) why.push('they keep saving over each other'); if (new Set(sigs).size > 1) why.push('the devices do not agree');
       const lost = [...alive.keys()].filter(id => !doomed.has(id) && !have.has(id)); if (lost.length) why.push(`lost ${lost.length}: ${lost.map(id => alive.get(id) + ' ' + id).slice(0, 3)}`);
       if ([...have.values()].some(v => v > 1)) why.push('something is there twice'); if (s.periods.filter(p => p.end == null).length !== 1) why.push('open periods: ' + s.periods.filter(p => p.end == null).length); if (s.don.periods.filter(p => p.end == null).length > 1) why.push('two open donation periods');

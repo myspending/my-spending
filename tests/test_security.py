@@ -20,7 +20,10 @@ def evil():
         'ledger': {'books': [{'id': BAD, 'name': BAD, 'col': BAD, 'c': now}, {'id': 'b2', 'name': BAD, 'col': 1, 'c': now, 'end': now}],
                    'entries': [{'id': BAD, 'b': BAD, 'dir': BAD, 'amt': 500, 'cur': 'USD', 'note': BAD, 'ts': now}, {'id': 'e2', 'b': 'b2', 'dir': 'in', 'amt': 500, 'cur': 'IQD', 'note': BAD, 'ts': now, 'paid': 500, 'pd': now}]},
         'don': {'periods': [{'id': BAD + '3', 'name': BAD, 'start': now - 30 * D, 'end': now - 5 * D, 'currency': 'EGP', 'items': [it(BAD + 'f', None)]}, {'id': BAD + '4', 'name': BAD, 'start': now - 4 * D, 'end': None, 'currency': BAD, 'items': [it(BAD + 'g', None)]}]},
-        'settings': {'cardColor': BAD, 'ledgerColor': BAD, 'donColor': BAD, 'look': BAD, 'appearance': BAD, 'intro': 'off', 'mainCurrency': 'EGP', 'favorites': ['EGP', BAD, 'USD', 'IQD'], 'recentCur': [BAD], 'hiddenLooks': [BAD],
+        'lim': {'cards': [{'id': BAD, 'name': BAD, 'col': BAD, 'c': now, 'pre': {'ts': now, 'iqd': 5000, 'x': BAD}}, {'id': 'k2', 'name': BAD, 'col': 99, 'c': BAD, 'pre': BAD}],
+                'outs': [{'id': BAD, 'k': BAD, 'amt': 400000, 'cur': 'EGP', 'iqd': BAD, 'ts': now - 60000, 'c': BAD, 'x': BAD}, {'id': 'w2', 'k': 'k2', 'amt': 400000, 'cur': 'EGP', 'iqd': 115048, 'ts': now, 'x': 1}, {'id': 'w3', 'k': 'k2', 'amt': 5, 'cur': BAD, 'ts': now}],
+                'rules': {'n': [[2, 4], [BAD, BAD], BAD, [1, BAD]], 'week': BAD, 'month': 2000000, 'wk': BAD, 'mo': BAD, 'amt': BAD, 'cur': BAD, 'f': BAD, 'u': BAD}},
+        'settings': {'cardColor': BAD, 'limColor': BAD, 'ledgerColor': BAD, 'donColor': BAD, 'look': BAD, 'appearance': BAD, 'intro': 'off', 'mainCurrency': 'EGP', 'favorites': ['EGP', BAD, 'USD', 'IQD'], 'recentCur': [BAD], 'hiddenLooks': [BAD],
                      'ledgerLook': BAD, 'personCard': BAD, 'swapAnim': BAD, 'cardRate': BAD, 'iqdMine': BAD, 'rates': {'at': now, 'date': BAD, 'src': BAD, 'usd': {'USD': 1, 'EGP': 54, 'IQD': 1500, BAD: 3}}, 'manualRates': {BAD: 2, 'USD>EGP': BAD},
                      'iqd': {'mid': 1682, 'src': BAD, 'pub': now, 'at': now}, 'gh': {'owner': 'evil', 'repo': '..', 'path': '../../../user/repos', 'auto': True, 'lastError': BAD},
                      'imports': [{'id': BAD, 'at': now, 'file': BAD, 'count': 2, 'periods': 1, 'cats': [BAD], 'startPid': BAD}]},
@@ -35,11 +38,11 @@ async def everywhere(pg):
     pages = await pg.evaluate("""(() => { const s = window.__ms.state, d = s.don.periods, P = s.periods, c = s.categories;
       return [['period', { id: P[0].id }], ['period', { id: P[P.length - 1].id }], ['category', { pid: P[P.length - 1].id, cat: c[0].id }], ['cats', { pid: P[P.length - 1].id }], ['compare', { a: P[0].id, b: P[P.length - 1].id }],
         ['book', { id: s.ledger.books[0].id }], ['book', { id: s.ledger.books[1].id }], ['don', { id: d[0].id }], ['don', { id: d[1].id }], ['categories', {}], ['favorites', {}], ['rates', {}], ['backup', {}], ['github', {}], ['importer', {}], ['help', {}],
-        ['themes', {}], ['cardColor', {}], ['ledgerColor', {}], ['donColor', {}], ['results', { from: P[0].start, to: Date.now(), cats: [c[0].id], code: 'EGP' }]]; })()""")
+        ['themes', {}], ['cardColor', {}], ['ledgerColor', {}], ['donColor', {}], ['limColor', {}], ['limits', {}], ['limit', { id: s.lim.cards[0].id }], ['limit', { id: s.lim.cards[1].id }], ['results', { from: P[0].start, to: Date.now(), cats: [c[0].id], code: 'EGP' }]]; })()""")
     for tabn in ['periods', 'insights', 'settings', 'home']:
         await pg.click(f'#tabbar .tab[data-tab="{tabn}"]'); r = await look('tab ' + tabn)
         if r: return r
-    for k in ['ledger', 'donate', 'spend']:
+    for k in ['ledger', 'donate', 'limit', 'spend']:
         for look2 in (['wallet', 'notebook', 'balance', 'tiles'] if k == 'ledger' else ['wallet']):
             await pg.evaluate(f"(() => {{ window.__ms.state.settings.ledgerLook = '{look2}'; window.__ms.ui.deck = '{k}'; window.__ms.render(); }})()"); r = await look(f'home {k} {look2}')
             if r: return r
@@ -68,7 +71,7 @@ async def main():
         await pick_file(pg, '[data-act="obRestore"]', path); await pg.wait_for_selector('.sheet.shown [data-act="restoreOk"]')
         check((await pg.evaluate(CLEAN))['pwned'] == 0, 'the question before restoring is clean')
         await pg.click('[data-act="restoreOk"]'); await wait_sheet_gone(pg)
-        ids = await pg.evaluate("(() => { const s = window.__ms.state, o = []; const P = l => l.forEach(p => { o.push(p.id); p.items.forEach(i => { o.push(i.id); if (i.cat) o.push(i.cat); if (i.imp) o.push(i.imp); }); }); P(s.periods); P(s.don.periods); s.categories.forEach(c => o.push(c.id)); s.ledger.books.forEach(x => o.push(x.id)); s.ledger.entries.forEach(x => o.push(x.id, x.b)); s.settings.imports.forEach(x => o.push(x.id)); for (const t in s.sync.del) o.push(...Object.keys(s.sync.del[t])); return o; })()")
+        ids = await pg.evaluate("(() => { const s = window.__ms.state, o = []; const P = l => l.forEach(p => { o.push(p.id); p.items.forEach(i => { o.push(i.id); if (i.cat) o.push(i.cat); if (i.imp) o.push(i.imp); }); }); P(s.periods); P(s.don.periods); s.categories.forEach(c => o.push(c.id)); s.ledger.books.forEach(x => o.push(x.id)); s.ledger.entries.forEach(x => o.push(x.id, x.b)); s.lim.cards.forEach(x => o.push(x.id)); s.lim.outs.forEach(x => o.push(x.id, x.k)); s.settings.imports.forEach(x => o.push(x.id)); for (const t in s.sync.del) o.push(...Object.keys(s.sync.del[t])); return o; })()")
         check(len(ids) > 25 and all(re.fullmatch(r'[\w-]{1,60}', i) for i in ids), f'every id in it became a plain one ({len(ids)} ids)')
         s = await st(pg)
         check(s['periods'][1]['items'][0]['cat'] == s['categories'][0]['id'] and s['ledger']['entries'][0]['b'] == s['ledger']['books'][0]['id'], 'and things still point to each other')
@@ -90,9 +93,10 @@ async def main():
           for (const v of bad) for (const w of bad) { n++; try {
             ms.state = { periods: [{ id: 'p', start: v, end: w, currency: 'EGP', gaps: [[v, w]], items: [{ id: 'i', amt: 100, cat: 'fuel', ts: v, c: w, u: v }, { id: 'j', amt: v, cat: 'fuel', ts: Date.now(), oc: 'USD', oa: v, rate: w }] }, { id: 'q', start: Date.now() - 5 * 864e5, end: null, currency: 'EGP', items: [{ id: 'k', amt: w, cat: 'fuel', ts: v }] }],
               ledger: { books: [{ id: 'b', name: 'N', c: v, end: w }], entries: [{ id: 'e', b: 'b', amt: 5, cur: 'USD', ts: v, pd: w, paid: 5 }] }, don: { periods: [{ id: 'd', start: v, end: w, currency: 'EGP', items: [{ id: 'x', amt: 5, ts: v, fx: { m: 'cash', c: 'EGP', ru: v, usd: w, iqd: v } }] }] },
+              lim: { cards: [{ id: 'k', name: 'N', col: v, c: w, pre: { ts: v, iqd: w } }], outs: [{ id: 'w', k: 'k', amt: 400000, cur: 'EGP', iqd: v, ts: Date.now() }, { id: 'y', k: 'k', amt: v, cur: 'EGP', iqd: w, ts: v, c: w }], rules: { n: [[v, w], [2, v]], week: v, month: w, wk: v, mo: w, amt: v, cur: 'EGP', f: w } },
               settings: { changedAt: v, lastBackupAt: v, rates: { at: v, usd: { USD: 1, EGP: w } }, iqd: { mid: v, pub: w, at: v } } };
-            ms.ui.stack = []; for (const t of ['periods', 'insights', 'settings', 'home']) { ms.ui.tab = t; ms.render(); } for (const k of ['ledger', 'donate', 'spend']) { ms.ui.deck = k; ms.render(); }
-            for (const [g, id] of [['period', ms.state.periods[0].id], ['book', 'b'], ['don', (ms.state.don.periods[0] || {}).id]]) { ms.ui.stack = []; ms.go(g, { id }); }
+            ms.ui.stack = []; for (const t of ['periods', 'insights', 'settings', 'home']) { ms.ui.tab = t; ms.render(); } for (const k of ['ledger', 'donate', 'limit', 'spend']) { ms.ui.deck = k; ms.render(); }
+            for (const [g, id] of [['period', ms.state.periods[0].id], ['book', 'b'], ['don', (ms.state.don.periods[0] || {}).id], ['limit', 'k'], ['limits', '']]) { ms.ui.stack = []; ms.go(g, { id }); }
           } catch (e) { out.push(JSON.stringify([String(v), String(w)]) + ' ' + e.message); } }
           return [n, out.slice(0, 4), out.length]; })()""")
         check(r[2] == 0, f'{r[0]} combinations: the app always opens ({r[1]})')

@@ -8,6 +8,7 @@
  *         fx? (its value in USD and IQD when it was saved, see fxFor) } ] }],
  *   ledger: { books, entries }        see 11-ledger.js
  *   don: { periods: [...] }           My Donation: the same shape as the periods above, but items have no category
+ *   lim: { cards, outs, rules }       My Card Limit: bank cards, withdrawals and the bank's limits, see 13-limit.js
  *   settings: { ...see defSettings() },
  *   sync: { del: { type: { id: when it was deleted } }, orderU, setU }
  * }
@@ -28,16 +29,20 @@ const defSettings = () => ({
   cardColor: 'sapphire', appearance: 'auto', look: 'classic', hideCats: false, intro: 'writing', introSec: 1.5,
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
-  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqdMine: 0, iqd: null, personCard: 'card', swapAnim: 'rise', donColor: 'emerald',
+  hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqdMine: 0, iqd: null, personCard: 'card', swapAnim: 'rise', donColor: 'emerald', limColor: 'sapphire',
   catSort: 'use', iconFix: true,      // data from before 2.5.1 has no iconFix: see fixIcons
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
-// what can be deleted on one device and must stay deleted on the others: item, period, category, ledger book, ledger entry, donation period, gift
-const SYNC_TYPES = ['i', 'p', 'c', 'b', 'e', 'd', 'g'];
+// what can be deleted on one device and must stay deleted on the others: item, period, category, ledger book, ledger entry, donation period, gift,
+// bank card, withdrawal
+const SYNC_TYPES = ['i', 'p', 'c', 'b', 'e', 'd', 'g', 'k', 'w'];
 const blankDel = () => { const o = {}; for (const t of SYNC_TYPES) o[t] = {}; return o; };
 const blankSync = () => ({ del: blankDel(), orderU: 0, setU: 0 });
-const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], ledger: { books: [], entries: [] }, don: { periods: [] }, settings: defSettings(), sync: blankSync() });
+// My Card Limit (13-limit.js): what the bank allows for one card, from the bank's message
+const limRules0 = () => ({ n: [[2, 4], [3, 12], [5, 24], [7, 72]], week: 500000, month: 2000000, wk: 'roll', mo: 'cal', amt: 400000, cur: 'EGP', f: 1 });
+const blankLim = () => ({ cards: [], outs: [], rules: limRules0() });
+const blank = () => ({ v: 2, createdAt: Date.now(), categories: DEF_CATS.map(c => Object.assign({ hidden: false }, c)), periods: [], ledger: { books: [], entries: [] }, don: { periods: [] }, lim: blankLim(), settings: defSettings(), sync: blankSync() });
 const okCode = c => typeof c === 'string' && /^[A-Z]{3}$/.test(c);
 
 /* ---------------- checking data that comes in ----------------
@@ -94,6 +99,7 @@ function normSettings(st) {
   if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
   if (st.ledgerColor === 'black' || CARD_COLORS.some(c => c[0] === st.ledgerColor)) d.ledgerColor = st.ledgerColor;
   if (st.donColor === 'black' || CARD_COLORS.some(c => c[0] === st.donColor)) d.donColor = st.donColor;
+  if (st.limColor === 'black' || CARD_COLORS.some(c => c[0] === st.limColor)) d.limColor = st.limColor;
   if (num(st.cardRate) >= 100 && num(st.cardRate) <= 100000) d.cardRate = +st.cardRate;
   if (num(st.iqdMine) >= 100 && num(st.iqdMine) <= 100000) d.iqdMine = +st.iqdMine;
   if (['table', 'big'].includes(st.personCard)) d.personCard = st.personCard;
@@ -189,6 +195,7 @@ function normalize(raw) {
   const mc = out.settings.mainCurrency;
   out.periods = normPeriods(s.periods, mc, new Set(out.categories.map(c => c.id)));
   out.don = { periods: normPeriods(s.don && s.don.periods, mc, null) };
+  out.lim = normLimit(s.lim);
   out.sync = blankSync();
   const sy = s.sync && typeof s.sync === 'object' ? s.sync : {};
   for (const t of SYNC_TYPES) {
@@ -228,6 +235,45 @@ function normLedger(src) {
     if (okStamp(e.u)) ne.u = okStamp(e.u);
     out.entries.push(ne);
   }
+  return out;
+}
+// My Card Limit: the bank cards, what was withdrawn with each, and the bank's limits
+const okIqd = v => { const n = Math.round(num(v)); return n > 0 ? Math.min(n, 1e12) : 0; };
+function normLimit(src) {
+  const g = src && typeof src === 'object' ? src : {}, out = blankLim(), kIds = new Set(), wIds = new Set();
+  for (const k of Array.isArray(g.cards) ? g.cards : []) {
+    if (!k || typeof k.id !== 'string' || !k.id) continue;
+    const id = safeId(k.id), name = okText(k.name, 200).trim().slice(0, 30);
+    if (!name || kIds.has(id)) continue;
+    kIds.add(id);
+    const nk = { id, name, col: clamp(Math.round(num(k.col)), 0, PAL.length - 1), c: okWhen(k.c) || Date.now() };
+    if (okStamp(k.u)) nk.u = okStamp(k.u);
+    if (k.pre && okWhen(k.pre.ts) && okIqd(k.pre.iqd)) nk.pre = { ts: okWhen(k.pre.ts), iqd: okIqd(k.pre.iqd) };
+    out.cards.push(nk);
+  }
+  for (const w of Array.isArray(g.outs) ? g.outs : []) {
+    if (!w || typeof w.id !== 'string' || !w.id || !okWhen(w.ts)) continue;
+    const id = safeId(w.id), k = safeId(w.k), amt = okAmt(w.amt);
+    if (wIds.has(id) || !kIds.has(k) || !amt || !okCode(w.cur)) continue;
+    wIds.add(id);
+    const nw = { id, k, amt, cur: w.cur, iqd: okIqd(w.iqd), ts: okWhen(w.ts), c: okWhen(w.c) || okWhen(w.ts) };
+    if (w.x && nw.iqd) nw.x = 1;
+    if (okStamp(w.u)) nw.u = okStamp(w.u);
+    out.outs.push(nw);
+  }
+  const r = g.rules && typeof g.rules === 'object' ? g.rules : {}, d = out.rules;
+  if (Array.isArray(r.n)) {
+    const by = new Map();      // one limit for each length of time
+    for (const x of r.n.slice(0, 40)) if (Array.isArray(x) && num(x[0]) >= 1 && num(x[1]) >= 1) by.set(clamp(Math.round(num(x[1])), 1, 1440), clamp(Math.round(num(x[0])), 1, 99));
+    d.n = Array.from(by, ([h, n]) => [n, h]).sort((a, b) => a[1] - b[1]).slice(0, 8);
+  }
+  if (r.week != null) d.week = okIqd(r.week);
+  if (r.month != null) d.month = okIqd(r.month);
+  if (Number.isInteger(r.wk) && r.wk >= 0 && r.wk <= 6) d.wk = r.wk;
+  if (r.mo === 'roll') d.mo = 'roll';
+  if (okAmt(r.amt) && okCode(r.cur)) { d.amt = okAmt(r.amt); d.cur = r.cur; }
+  if (num(r.f) >= .7 && num(r.f) <= 1.4) d.f = Math.round(num(r.f) * 1e4) / 1e4;
+  if (okStamp(r.u)) d.u = okStamp(r.u);
   return out;
 }
 function load() {
@@ -278,6 +324,7 @@ const sigItem = (it, pid) => JSON.stringify([pid, it.amt, it.cat, it.note, it.ts
 const sigPeriod = p => JSON.stringify([p.name, p.start, p.end, p.currency, p.gaps || null]);
 const sigCat = c => JSON.stringify([c.name, c.icon, c.color, c.hidden]);
 const sigShared = st => JSON.stringify(SHARED_SETTINGS.map(k => st.settings[k]));
+const sigRules = r => JSON.stringify([r.n, r.week, r.month, r.wk, r.mo, r.amt, r.cur, r.f]);
 function signatures(st) {
   const m = new Map();
   for (const p of st.periods) { m.set('p:' + p.id, sigPeriod(p)); for (const it of p.items) m.set('i:' + it.id, sigItem(it, p.id)); }
@@ -286,6 +333,10 @@ function signatures(st) {
   for (const b of lg.books) m.set('b:' + b.id, JSON.stringify([b.name, b.col, b.end || 0]));
   for (const e of lg.entries) m.set('e:' + e.id, JSON.stringify([e.b, e.dir, e.amt, e.cur, e.note, e.ts, e.paid || 0, e.pd || 0]));
   for (const p of (st.don ? st.don.periods : [])) { m.set('d:' + p.id, sigPeriod(p)); for (const it of p.items) m.set('g:' + it.id, sigItem(it, p.id)); }
+  const lm = st.lim || blankLim();
+  for (const k of lm.cards) m.set('k:' + k.id, JSON.stringify([k.name, k.col, k.pre || 0]));
+  for (const w of lm.outs) m.set('w:' + w.id, JSON.stringify([w.k, w.amt, w.cur, w.iqd, w.ts, w.x || 0]));
+  m.set('rules', sigRules(lm.rules));
   m.set('order', st.categories.map(c => c.id).join(','));
   m.set('set', sigShared(st));
   return m;
@@ -300,6 +351,7 @@ function nextStamp(...states) {
     for (const list of [st.periods, st.don ? st.don.periods : []]) for (const p of list) { see(p.u); for (const it of p.items) see(it.u); }
     for (const c of st.categories) see(c.u);
     if (st.ledger) { for (const b of st.ledger.books) see(b.u); for (const e of st.ledger.entries) see(e.u); }
+    if (st.lim) { for (const k of st.lim.cards) see(k.u); for (const w of st.lim.outs) see(w.u); see(st.lim.rules.u); }
     if (st.sync) { see(st.sync.orderU); see(st.sync.setU); for (const t of SYNC_TYPES) for (const id of Object.keys(st.sync.del[t] || {})) see(st.sync.del[t][id]); }
   }
   return topStamp = Math.max(Date.now(), topStamp + 1);
@@ -319,6 +371,9 @@ function stampChanges() {
       if (shadow.get('d:' + p.id) !== next.get('d:' + p.id)) p.u = now;
       for (const it of p.items) if (shadow.get('g:' + it.id) !== next.get('g:' + it.id)) it.u = now;
     }
+    for (const k of S.lim.cards) if (shadow.get('k:' + k.id) !== next.get('k:' + k.id)) k.u = now;
+    for (const w of S.lim.outs) if (shadow.get('w:' + w.id) !== next.get('w:' + w.id)) w.u = now;
+    if (shadow.get('rules') !== next.get('rules')) S.lim.rules.u = now;
     if (shadow.get('order') !== next.get('order')) sy.orderU = now;
     if (shadow.get('set') !== next.get('set')) sy.setU = now;
     for (const k of shadow.keys()) {
@@ -353,7 +408,8 @@ const savedList = () => S.periods.filter(p => p.end != null).sort((a, b) => b.st
 const countItems = st => st.periods.reduce((n, p) => n + p.items.length, 0);
 const countGifts = st => (st.don ? st.don.periods : []).reduce((n, p) => n + p.items.length, 0);
 const countDebts = st => (st.ledger ? st.ledger.entries.length : 0);
-const countAll = st => countItems(st) + countGifts(st) + countDebts(st);
+const countOuts = st => (st.lim ? st.lim.outs.length : 0);
+const countAll = st => countItems(st) + countGifts(st) + countDebts(st) + countOuts(st) + (st.lim ? st.lim.cards.length : 0);
 const mainCur = () => S.settings.mainCurrency;
 function findItem(id) {
   for (const p of S.periods) { const it = p.items.find(i => i.id === id); if (it) return { p, it }; }
@@ -558,6 +614,7 @@ function refreshRates(force = false) {
         S.settings.rates = { at: Date.now(), date: okText(res.date, 24), src: src.name, usd };
         write();
         if (iqdMine() || iqdMarket()) donFill();       // else it waits for the dinar's market rate, see refreshIqd
+        limFill();
         return S.settings.rates;
       } catch (e) { /* try the next source */ }
     }

@@ -83,7 +83,7 @@ function eraseAll() {
   const n = countItems(S);
   confirmSheet({
     title: 'Erase all data?', danger: true, ok: 'Erase everything',
-    text: `This deletes ${plural(n, 'expense')} and ${plural(S.periods.length, 'period')}, your Ledger and your donations from this ${deviceName()}.${ghConnected() ? ' GitHub is disconnected first, so your GitHub copy and your other devices stay as they are.' : ''} Backup files you saved are not touched.`,
+    text: `This deletes ${plural(n, 'expense')} and ${plural(S.periods.length, 'period')}, your Ledger, donations and bank cards from this ${deviceName()}.${ghConnected() ? ' GitHub is disconnected first, so your GitHub copy and your other devices stay as they are.' : ''} Backup files you saved are not touched.`,
     onOk: () => {
       const before = snapshot(), tok = ghToken();
       clearTimeout(ghTimer); ghDirty = false;
@@ -129,6 +129,8 @@ const A = {
     const pg = topPage(), c = cur();
     if (pg && pg.page === 'book') { openDebt({ book: pg.id }); return; }
     if (pg && pg.page === 'don') { const d = byId(pg.id); openAdd(null, d && d.end == null ? d : donCur()); return; }
+    if (pg && (pg.page === 'limit' || pg.page === 'limits') && ui.tab === 'home') { openLimOut({ k: pg.id }); return; }
+    if (!pg && ui.tab === 'home' && ui.deck === 'limit') { openLimOut(); return; }
     if (!pg && ui.tab === 'home' && ui.deck === 'ledger') { openDebt({}); return; }
     if (!pg && ui.tab === 'home' && ui.deck === 'donate') { if (!donCur()) { donBegin(Date.now()); persist(); refresh(); } openAdd(null, donCur()); return; }
     openAdd(null, c, { cat: pg && pg.page === 'category' && pg.pid === c.id ? pg.cat : null });
@@ -515,7 +517,7 @@ const A = {
   browserOk() { uiPrefs.browserOk = true; saveUiPrefs(); render(); }
 };
 
-Object.assign(A, LEDGER_A, DONATE_A);
+Object.assign(A, LEDGER_A, DONATE_A, LIMIT_A);
 
 /* ---------------- events ---------------- */
 // an app, not a web page: no pinch-zoom (iOS gesture events, two-finger moves) and no double-tap zoom (CSS)
@@ -604,6 +606,7 @@ document.addEventListener('visibilitychange', () => {
   if (!S) return;
   if (document.hidden) { ghFlush(); return; }
   if (sod(Date.now()) !== shownDay && !stack.length) { shownDay = sod(Date.now()); refresh(); }
+  limTick();
   ghPull();
   loadRates();
   if (swReg) swReg.update().catch(() => {});
@@ -1156,7 +1159,7 @@ function boot() {
 window.__ms = {
   get state() { return S; }, set state(v) { S = normalize(v); shadow = signatures(S); write(true); render(); },
   render, refresh, version: VERSION, A, go, openAdd, mergeStates, syncSig, refreshIqd, fxFor, normalize, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
-  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, latestInfo, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, guessIcon, persistNow() { persist(); refresh(); }, donSums, donCur, safeId, ghPut
+  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, latestInfo, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, guessIcon, persistNow() { persist(); refresh(); }, donSums, donCur, safeId, ghPut, limState, limNow, limCalc, limEst, limWhen, limLeft
 };
 Object.defineProperty(ui, 'ledger', { get() { return ui.deck === 'ledger'; }, set(v) { ui.deck = v ? 'ledger' : 'spend'; } });   // the older tests' name for it
 /* END TEST HOOK */

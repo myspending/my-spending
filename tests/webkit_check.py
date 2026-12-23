@@ -102,9 +102,9 @@ if OLD:
     print('  offered:', js("(document.querySelector('.sheet.shown .upd-sub') || {}).textContent")); tap('.sheet.shown [data-act="updateNow"]')
     until("(document.querySelector('.sheet.shown .upd h2') || {}).textContent?.includes('Updated to')", 60000); t = js("document.querySelector('.sheet.shown .upd').innerText").split('\n')
     print('  after:', ' / '.join(x for x in t if x.strip())[:200]); clean('the new version'); tap('.sheet.shown [data-act="close"]'); nosheet(); now = data()
-    check(now['periods'] == before['periods'] and now['settings']['look'] == 'lime', 'the same expenses and settings'); check(not (now.get('don') or {}).get('periods'), 'no donations yet')
+    check(now['periods'] == before['periods'] and now['settings']['look'] == 'lime', 'the same expenses and settings'); check(not (now.get('lim') or {}).get('cards'), 'no bank cards yet')
     check(js("!!document.querySelector('meta[http-equiv=\"Content-Security-Policy\"]') && typeof window.__ms === 'undefined'"), 'the new page is running, with the security policy')
-    tab('home'); check(js("document.querySelectorAll('.deck > .mc').length") == 3, 'three cards on Home'); view.reload(); spin(5000); until("!!document.querySelector('#tabbar .tab')", 15000); clean('after one more start')
+    tab('home'); check(js("document.querySelectorAll('.deck > .mc').length") == 4, 'four cards on Home'); view.reload(); spin(5000); until("!!document.querySelector('#tabbar .tab')", 15000); clean('after one more start')
     print('FAILS:', fails or 'none'); sys.exit(1 if fails else 0)
 print('1. Start')
 view.load_uri(URL); until("!!document.querySelector('.ob')", 15000); clean('first screen'); pic('01-first')
@@ -119,10 +119,19 @@ deck('ledger'); tap('header [data-act="newBook"]'); fill('#bookName', 'Ahmed'); 
 check(len(data()['ledger']['entries']) == 1, 'a book and a debt'); clean('ledger'); pic('03-book')
 tab('home'); deck('donate'); tap('[data-act="donStart"]'); tap('.tb-add'); until("!!document.querySelector('.sheet.full.shown')"); keys('1000'); fill('#note', 'Food boxes'); pic('04-new-donation'); tap('#saveBtn'); nosheet()
 x = data()['don']['periods'][0]['items'][0]; check(x['amt'] == 100000 and round(x['fx']['usd'], 2) == 18.44 and round(x['fx']['iqd']) == 31021, f'a donation with its USD and IQD ({x["fx"]["usd"]}, {x["fx"]["iqd"]})'); clean('donation'); pic('05-donation')
+print('2a. My Card Limit')
+tab('home'); deck('limit'); pic('05a-limit-empty'); tap('.don-st [data-act="limAdd"]'); fill('#lmName', 'Sara'); pic('05b-new-card'); tap('[data-act="limSaveCard"]'); nosheet()
+for nm in ('Huda', 'أم أحمد عبد الرحمن البغدادي'): tap('header [data-act="limAdd"]'); fill('#lmName', nm); tap('[data-act="limSaveCard"]'); nosheet()
+tap('.lm-c', 0); tap('[data-act="limQuick"]'); spin(1800); tap('[data-act="limQuick"]'); spin(400); L = data()['lim']; check(len(L['cards']) == 3 and len(L['outs']) == 2 and all(o['iqd'] == 115048 for o in L['outs']), 'three cards, two withdrawals with one tap each')
+a = js("document.querySelector('.lm-rt b').innerText"); spin(2600); c = js("document.querySelector('.lm-rt b').innerText"); check(a.startswith('3:59:') and c.startswith('3:59:') and a > c, f'the countdown runs ({a} -> {c})'); pic('05c-wait'); clean('a card')
+tap('[data-act="limNew"]'); until("!!document.querySelector('#lmWhen')"); check(js("document.querySelector('#lmWhen').type") == 'datetime-local' and js("document.querySelector('#lmWhen').offsetWidth <= document.querySelector('.dbt-body').clientWidth - 31"), 'the date and time field fits'); pic('05d-withdrawal')
+y = js("(() => { const d = new Date(Date.now() - 26 * 3600e3), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; })()"); fill('#lmWhen', y); fill('#lmIqd', '116,230'); tap('#lmSave'); nosheet()
+o = data()['lim']['outs'][-1]; check(o['iqd'] == 116230 and o.get('x') == 1 and 25 * 3600e3 < js('Date.now()') - o['ts'] < 27 * 3600e3, 'one from yesterday, with the bank\'s own number')
+tap('.gl-r [data-act="limits"]'); tap('[data-act="limStep"][data-h="4"][data-d="1"]'); check(data()['lim']['rules']['n'][0] == [3, 4], 'the bank\'s limits change'); pic('05e-limits'); tap('[data-act="limReset"]'); tap('.nb-back'); tap('.nb-back'); pic('05f-cards'); clean('My Card Limit')
 print('3. PDF, CSV and backup files')
-tap('.dnc[data-act="donCard"]'); tap('.nb [data-act="pdf"]'); until("!!document.querySelector('[data-act=\"pdfShare\"]')", 60000); tap('[data-act="pdfShare"]'); n, f = shared(); check(f[:5] == b'%PDF-' and len(f) > 20000, f'{n} ({len(f):,} bytes)')
+deck('donate'); tap('.dnc[data-act="donCard"]'); tap('.nb [data-act="pdf"]'); until("!!document.querySelector('[data-act=\"pdfShare\"]')", 60000); tap('[data-act="pdfShare"]'); n, f = shared(); check(f[:5] == b'%PDF-' and len(f) > 20000, f'{n} ({len(f):,} bytes)')
 tap('.sheet [data-act="close"]'); nosheet(); tap('[data-act="csvPeriod"]'); n, f = shared(); check(b'Food boxes' in f, n)
-tab('settings'); tap('[data-act="goBackup"]'); tap('[data-act="backup"]'); n, f = shared(); check(json.loads(f)['data']['don']['periods'][0]['items'][0]['note'] == 'Food boxes', n); clean('files')
+tab('settings'); tap('[data-act="goBackup"]'); tap('[data-act="backup"]'); n, f = shared(); check(json.loads(f)['data']['don']['periods'][0]['items'][0]['note'] == 'Food boxes' and len(json.loads(f)['data']['lim']['outs']) == 3, n); clean('files')
 open(tmp + '/backup.json', 'wb').write(f)
 print('4. Import (PDF reader and its worker), restore')
 for name, wait in (('bank-export.csv', 15000), ('old-app-report.pdf', 60000)):
@@ -132,11 +141,11 @@ for name, wait in (('bank-export.csv', 15000), ('old-app-report.pdf', 60000)):
 picked.append(tmp + '/backup.json'); tab('settings'); tap('[data-act="goBackup"]'); tap('[data-act="restore"]'); tap('.sheet.shown [data-act="restoreOk"]'); nosheet(); check(sum(len(p['items']) for p in data()['periods']) == 1, 'restored from the backup file'); clean('import and restore')
 print('5. Every page and theme')
 for t in ('periods', 'insights', 'settings', 'home'): tab(t)
-for a in ('cardColor', 'ledgerColor', 'donColor', 'themes', 'categories', 'favorites', 'rates', 'help', 'goBackup', 'github', 'ledgerLookPick', 'personCardPick', 'swapAnimPick', 'intro'):
+for a in ('cardColor', 'ledgerColor', 'donColor', 'limColor', 'limits', 'themes', 'categories', 'favorites', 'rates', 'help', 'goBackup', 'github', 'ledgerLookPick', 'personCardPick', 'swapAnimPick', 'intro'):
     tab('settings')
     if js(f"!!document.querySelector('#view [data-act=\"{a}\"]')"):
         tap(f'#view [data-act="{a}"]')
-        for act in ('setCard', 'setLedgerColor', 'setDonColor', 'setLook', 'setTheme'):
+        for act in ('setCard', 'setLedgerColor', 'setDonColor', 'setLimColor', 'setLook', 'setTheme'):
             for k in range(js(f"document.querySelectorAll('#view [data-act=\"{act}\"]').length") or 0): js(f"(() => {{ const e = document.querySelectorAll('#view [data-act=\"{act}\"]')[{k}]; if (e) e.click(); return 1; }})()"); spin(30)
         js("(() => { document.querySelectorAll('.sheet [data-act=\"close\"]').forEach(e => e.click()); return 1; })()"); spin(350)
 clean('pages and themes')
@@ -149,12 +158,12 @@ check(js("[...document.querySelectorAll('#addCats .ag>span:last-child')].every(e
 print('5b. Lime theme, swiping between the cards, iPad size')
 js("(() => { const k = 'myspending.data.v1', d = JSON.parse(localStorage.getItem(k)); Object.assign(d.settings, { look: 'lime', cardColor: 'lime', ledgerColor: 'lime', donColor: 'emerald', ledgerOpen: 'swipe', intro: 'off' }); localStorage.setItem(k, JSON.stringify(d)); return 1; })()")
 view.reload(); spin(1500); until("!!document.querySelector('#deck')", 15000)
-for i, (k, t) in enumerate((('spend', 'My Spending'), ('ledger', 'Ledger'), ('donate', 'Donations'), ('ledger', 'Ledger'), ('spend', 'My Spending'))):
-    n = ['spend', 'ledger', 'donate'].index(k)
+for i, (k, t) in enumerate((('spend', 'My Spending'), ('ledger', 'Ledger'), ('donate', 'Donations'), ('limit', 'Card limit'), ('ledger', 'Ledger'), ('spend', 'My Spending'))):
+    n = ['spend', 'ledger', 'donate', 'limit'].index(k)
     js(f"(() => {{ const d = document.getElementById('deck'); d.scrollTo({{ left: d.children[{n}].offsetLeft - d.children[0].offsetLeft, behavior: 'smooth' }}); return 1; }})()"); spin(1500)
     r = js("[document.querySelector('#view h1').textContent, Math.round(document.getElementById('deck').children[" + str(n) + "].getBoundingClientRect().left), document.querySelector('.deck-dots .on').dataset.v]")
     check(r[0] == t and abs(r[1] - 16) <= 1 and r[2] == k, f'swipe to {t} ({r})')
-    if i in (1, 2): pic(f'07-swipe-{k}')
+    if i in (1, 2, 3): pic(f'07-swipe-{k}')
 win.resize(1024, 1366); spin(900); view.reload(); spin(1500); until("!!document.querySelector('#tabbar .tab')", 15000)
 for t in ('periods', 'insights', 'settings', 'home'): tab(t)
 deck('donate'); pic('08-ipad'); check(js("document.documentElement.scrollWidth <= innerWidth"), f'iPad size: nothing wider than the screen ({js("innerWidth")} px)'); win.resize(390, 844); spin(900); view.reload(); spin(1500); until("!!document.querySelector('#tabbar .tab')", 15000); clean('Lime, Swipe and iPad')

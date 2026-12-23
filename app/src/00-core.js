@@ -6,9 +6,9 @@
 // never run inside another page: it could be used to trick you into tapping things here
 if (window.top !== window.self) { document.documentElement.innerHTML = '<body><p style="font:17px system-ui;padding:24px">Open My Spending in its own window.</p></body>'; return; }
 
-const VERSION = '2.5.1';
+const VERSION = '2.6.0';
 const RELEASED = '';   // the day this version was made (filled in by the build)
-const NOTES = 'Categories sort themselves when you add an expense: what you use most comes first. What you have not used for 2 months waits under More, and comes back when you use it.|Prefer your own order? Settings > Categories > My order.|Clearer icons for categories that came from an import, like Transportation and Parking.';   // what is new in this version, one line per |
+const NOTES = 'New card on Home: My Card Limit. Add your bank cards by name and tap once when you withdraw. The app counts each card against the limits of your bank, shows what is left this month, and counts down to when it can withdraw again.|The limits come from the message of your bank. Change them in Settings > Bank limits.|A long Arabic note is now cut at its end, not at its start.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -69,6 +69,8 @@ const P = {
   ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   importI: '<path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/>',
   wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  timer: '<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>',
+  banknote: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
   handHeart: '<path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
 

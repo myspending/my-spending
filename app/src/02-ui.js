@@ -1,5 +1,5 @@
 /* ---------------- UI state, navigation ---------------- */
-// deck: which card is in front on Home: 'spend', 'ledger' or 'donate'
+// deck: which card is in front on Home: 'spend', 'ledger', 'donate' or 'limit'
 const ui = { tab: 'home', stack: [], deck: 'spend', insights: ['period', 'month', 'year'].includes(uiPrefs.insights) ? uiPrefs.insights : 'year', iy: null, im: null, icur: null };
 let ob = { currency: 'EGP', start: null };
 
@@ -62,7 +62,7 @@ if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (S) appl
 
 /* ---------------- render ---------------- */
 // Settings pages and the row that opens each (to mark the open one in the list)
-const SETTINGS_ROW = { cardColor: 'cardColor', themes: 'themes', ledgerColor: 'ledgerColor', donColor: 'donColor', categories: 'categories', favorites: 'favorites', rates: 'rates', backup: 'goBackup', github: 'github', importer: 'importer', preview: 'importer', help: 'help' };
+const SETTINGS_ROW = { cardColor: 'cardColor', themes: 'themes', ledgerColor: 'ledgerColor', donColor: 'donColor', limColor: 'limColor', limits: 'limits', categories: 'categories', favorites: 'favorites', rates: 'rates', backup: 'goBackup', github: 'github', importer: 'importer', preview: 'importer', help: 'help' };
 function render() {
   applyTheme();
   let html, noTabs = false;
@@ -98,6 +98,7 @@ function render() {
   document.body.classList.toggle('split-on', inSplit);
   $('#view').innerHTML = html;
   deckAfter();
+  limClock();
   if (inSplit) markSelected();
   $$('#tabbar .tab').forEach(b => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 }

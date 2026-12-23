@@ -72,7 +72,7 @@ async def main():
             await pg.evaluate(f"(() => {{ window.__ms.state.settings.ledgerLook = '{look}'; window.__ms.render(); }})()")
             check(await pg.locator(sel).count() >= 1, f'books look {look}')
         await pg.evaluate("(() => { window.__ms.state.settings.ledgerOpen = 'swipe'; window.__ms.ui.ledger = false; window.__ms.render(); })()")
-        check(await pg.locator('#deck .mc').count() == 3, 'swipe mode: three cards side by side')
+        check(await pg.locator('#deck .mc').count() == 4, 'swipe mode: four cards side by side')
         await pg.evaluate("(() => { const d = document.getElementById('deck'); d.scrollLeft = d.children[1].offsetLeft - d.children[0].offsetLeft; })()"); await pg.wait_for_timeout(450)
         check(await pg.evaluate("window.__ms.ui.ledger") is True and await pg.locator('header.lt h1').inner_text() == 'Ledger', 'swiping to the second card opens the Ledger')
         await pg.evaluate("document.getElementById('deck').scrollLeft = 0"); await pg.wait_for_timeout(450)

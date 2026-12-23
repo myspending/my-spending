@@ -1,8 +1,8 @@
 /* My Spending - offline support. Bump VERSION whenever any app file changes. */
-const VERSION = '2.5.1';
+const VERSION = '2.6.0';
 // shown in the app by Check for updates: the day this version was made (filled in by the build) and what is new
 const RELEASED = '';
-const NOTES = 'Categories sort themselves when you add an expense: what you use most comes first. What you have not used for 2 months waits under More, and comes back when you use it.|Prefer your own order? Settings > Categories > My order.|Clearer icons for categories that came from an import, like Transportation and Parking.';
+const NOTES = 'New card on Home: My Card Limit. Add your bank cards by name and tap once when you withdraw. The app counts each card against the limits of your bank, shows what is left this month, and counts down to when it can withdraw again.|The limits come from the message of your bank. Change them in Settings > Bank limits.|A long Arabic note is now cut at its end, not at its start.';
 const CACHE = 'my-spending-' + VERSION;
 const FILES = [
   './',

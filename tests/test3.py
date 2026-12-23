@@ -60,7 +60,7 @@ async def main():
         print('help, year view, start date, missed expense, delete period')
         await tab(pg, 'settings')
         await pg.click('[data-act="help"]')
-        check(await pg.locator(".faq details").count() == 9, "help page")
+        check(await pg.locator(".faq details").count() == 10, "help page")
         await tab(pg, 'periods')
         await pg.click('[data-act="yearView"]')
         await pg.wait_for_timeout(200)

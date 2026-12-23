@@ -39,9 +39,11 @@ function refreshIqd(force = false) {
 // get the exchange rates that are missing or old, quietly; the open screen shows them when they arrive
 function loadRates() {
   if (!S || !S.periods.length) return;
-  if (S.settings.rateAuto) refreshRates().catch(() => {});
-  const had = S.settings.iqd;
-  refreshIqd().then(q => { if (q !== had && (ui.deck !== 'spend' || (topPage() && ['book', 'don'].includes(topPage().page)))) refresh(); }).catch(() => {});
+  limFill();
+  const had = S.settings.iqd, hadR = S.settings.rates;
+  const show = () => { if (ui.deck !== 'spend' || (topPage() && ['book', 'don', 'limit', 'limits'].includes(topPage().page))) refresh(); };
+  if (S.settings.rateAuto) refreshRates().then(r => { if (r !== hadR) show(); }).catch(() => {});
+  refreshIqd().then(q => { if (q !== had) show(); }).catch(() => {});
 }
 const iqdMarket = () => { const q = S.settings.iqd; return q && q.mid > 0 ? q.mid : 0; };
 const iqdMine = () => { const v = +S.settings.iqdMine; return v >= 100 ? v : 0; };
@@ -570,7 +572,7 @@ const LEDGER_A = {
   settle(el) { const e = entryById(el.dataset.id); if (e) openSettle(e); },
   settleAll(el) { settleAll(el.dataset.id); },
   settlePart(el) { settlePart(el.dataset.id); },
-  ledgerOpen(el) { S.settings.ledgerOpen = el.dataset.v === 'swipe' ? 'swipe' : 'behind'; write(); refresh(); toast(S.settings.ledgerOpen === 'swipe' ? 'Swipe the card on Home to move between your three cards.' : 'Tap a card behind to bring it to the front.'); },
+  ledgerOpen(el) { S.settings.ledgerOpen = el.dataset.v === 'swipe' ? 'swipe' : 'behind'; write(); refresh(); toast(S.settings.ledgerOpen === 'swipe' ? 'Swipe the card on Home to move between your cards.' : 'Tap a card behind to bring it to the front.'); },
   ledgerLookPick() { openPicker('Books look', 'How your books show in the Ledger.', LEDGER_LOOKS, S.settings.ledgerLook, 'setLedgerLook'); },
   personCardPick() { openPicker('Person card', 'The card at the top of each person’s page.', PERSON_CARDS, S.settings.personCard, 'setPersonCard'); },
   setPersonCard(el) { S.settings.personCard = el.dataset.v; write(); closeSheet(); refresh(); toast(`Person card: ${nameOf(PERSON_CARDS, el.dataset.v)}`); },

@@ -3,7 +3,7 @@ const TABS = {};
 const PAGES = {};
 const TAB_TITLES = { home: 'Home', periods: 'Periods', insights: 'Insights', settings: 'Settings' };
 const PAGE_TITLES = { period: 'Details', category: 'Category', cats: 'Categories', compare: 'Compare', results: 'Results', cardColor: 'Card color',
-  categories: 'Categories', favorites: 'Favorites', rates: 'Rates', backup: 'Backup', github: 'GitHub', importer: 'Import', preview: 'Preview', help: 'Help', mainCur: 'Currency', book: 'Book', don: 'Donations', themes: 'Theme', ledgerColor: 'Card color', donColor: 'Card color' };
+  categories: 'Categories', favorites: 'Favorites', rates: 'Rates', backup: 'Backup', github: 'GitHub', importer: 'Import', preview: 'Preview', help: 'Help', mainCur: 'Currency', book: 'Book', don: 'Donations', themes: 'Theme', ledgerColor: 'Card color', donColor: 'Card color', limColor: 'Card color', limit: 'Card', limits: 'Limits' };
 
 function todayLine(p, st, today) {
   const c = p.currency;
@@ -63,20 +63,22 @@ function recentHTML(p, row = itemRow, open = 'openPeriod') {
   else h += `<div class="dh-see">${see}</div>`;
   return h;
 }
-/* ---- the cards on Home: My Spending, My Ledger, My Donation ----
+/* ---- the cards on Home: My Spending, My Ledger, My Donation, My Card Limit ----
  * One is in front (ui.deck). The others are one swipe away, or show as strips behind it (Settings > Cards on Home). */
-const DECK = ['spend', 'ledger', 'donate'];
-const DECK_NAMES = { spend: 'my spending', ledger: 'my ledger', donate: 'my donation' };
+const DECK = ['spend', 'ledger', 'donate', 'limit'];
+const DECK_NAMES = { spend: 'my spending', ledger: 'my ledger', donate: 'my donation', limit: 'my card limit' };
 function deckCard(k, p, st) {
   if (k === 'ledger') return ledgerCardHTML({ act: 'ledgerCard' });
   if (k === 'donate') return donCardHTML({ act: 'donCard' });
+  if (k === 'limit') return limCardHTML({ act: 'limSum' });
   return mainCardHTML(p, { st, act: 'openPeriod', details: true });
 }
-// the strip of a card that is behind; n: 1 = right behind the front card, 2 = furthest
+// the strip of a card that is behind; n: 1 = right behind the front card, 3 = furthest
 function peekHTML(k, p, st, n) {
   let cls, info;
   if (k === 'ledger') { const x = ledgerNet(); cls = ledgerCls(); info = `<span class="pk-r ${x.cls}"><small>${x.label.toLowerCase()}</small>${usdStr(x.net)} USD</span>`; }
   else if (k === 'donate') { const x = donNow(); cls = inkCls(S.settings.donColor); info = `<span class="pk-r"><small>donated</small>${money(x.total, x.code)} ${esc(x.code)}</span>`; }
+  else if (k === 'limit') { cls = inkCls(S.settings.limColor); info = `<span class="pk-r">${limPeek()}</span>`; }
   else { const c = S.settings.cardColor; cls = `k-${c}${lightCard(c) ? ' lt-card' : ''}`; info = `<span class="pk-r"><small>total spent</small>${money(st.total, p.currency)} ${esc(p.currency)}</span>`; }
   return `<button class="pk pk${n} ${cls}" data-act="deckTo" data-v="${k}" aria-label="Open ${DECK_NAMES[k]}"><span class="pk-in"><span class="pk-lo"><b>my</b>${DECK_NAMES[k].slice(3)}</span>${info}</span></button>`;
 }
@@ -86,7 +88,7 @@ function homeCards(p, st) {
       <div class="deck-dots">${DECK.map(k => `<button data-act="deckTo" data-v="${k}" aria-label="Show ${DECK_NAMES[k]}"${k === ui.deck ? ' class="on" aria-current="true"' : ''}><i></i></button>`).join('')}</div></div>`;
   }
   const behind = DECK.filter(k => k !== ui.deck);
-  return `<div class="mcw wst">${peekHTML(behind[1], p, st, 2)}${peekHTML(behind[0], p, st, 1)}${deckCard(ui.deck, p, st)}</div>`;
+  return `<div class="mcw wst">${behind.map((k, i) => peekHTML(k, p, st, i + 1)).reverse().join('')}${deckCard(ui.deck, p, st)}</div>`;
 }
 let deckT = null, swapFx = false;
 // after each render: scroll the deck to the card in front, and change the page when a swipe ends on another card
@@ -128,6 +130,7 @@ TABS.home = () => {
   const p = cur(), st = stats(p);
   if (ui.deck === 'ledger') return ledgerHome(p, st);
   if (ui.deck === 'donate') return donHome(p, st);
+  if (ui.deck === 'limit') return limHome(p, st);
   let h = largeHeader('My Spending', iconBtn('filter', 'filter', 'Filter by dates') + iconBtn('pdf', 'pdf', 'Export PDF report', ` data-id="${p.id}"`));
   let g = `<div class="h-card">${homeCards(p, st)}</div>`;
   g += `<div class="h-tiles">${tilesHTML(p, st)}</div>`;

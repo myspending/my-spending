@@ -36,11 +36,11 @@ async def main():
         await pg.reload(); await pg.wait_for_selector('.deck'); await pg.wait_for_function("window.__ms.state.settings.iqd && window.__ms.state.settings.rates")
         spent = await pg.evaluate("window.__ms.stats(window.__ms.state.periods.find(p => p.end == null)).total")
 
-        print('1. Three cards: swipe and dots')
+        print('1. Four cards: swipe and dots')
         geo = await pg.evaluate("(() => { const d = document.getElementById('deck'), r = d.getBoundingClientRect(), c = [...d.children].map(x => x.getBoundingClientRect()); return [c.length, c[1].left - r.right, document.querySelectorAll('.deck-dots button').length]; })()")
-        check(geo[0] == 3 and geo[1] >= 20 and geo[2] == 3, f'three cards, the next one fully out of view, three dots ({geo})')
-        for k, t in [('ledger', 'Ledger'), ('donate', 'Donations'), ('spend', 'My Spending')]:
-            await pg.evaluate(f"(() => {{ const d = document.getElementById('deck'), i = {['spend', 'ledger', 'donate'].index(k)}; d.scrollTo({{ left: d.children[i].offsetLeft - d.children[0].offsetLeft }}); }})()")
+        check(geo[0] == 4 and geo[1] >= 20 and geo[2] == 4, f'four cards, the next one fully out of view, four dots ({geo})')
+        for k, t in [('ledger', 'Ledger'), ('donate', 'Donations'), ('limit', 'Card limit'), ('spend', 'My Spending')]:
+            await pg.evaluate(f"(() => {{ const d = document.getElementById('deck'), i = {['spend', 'ledger', 'donate', 'limit'].index(k)}; d.scrollTo({{ left: d.children[i].offsetLeft - d.children[0].offsetLeft }}); }})()")
             await pg.wait_for_function(f"document.querySelector('#view h1').textContent === '{t}'", timeout=4000)
             on = await pg.evaluate("[window.__ms.ui.deck, document.querySelector('.deck-dots .on').dataset.v]")
             check(on == [k, k], f'swiping to {k} shows {t} ({on})')
@@ -138,13 +138,13 @@ async def main():
         print('7. Cards behind, colors')
         await tab(pg, 'settings')
         t = await pg.inner_text('#view')
-        check('Donation card color' in t and 'CARDS ON HOME' in t.upper() and await pg.locator('.gl.brand').count() == 3, 'Settings has My Spending, My Ledger, My Donation and Cards on Home')
+        check('Donation card color' in t and 'CARDS ON HOME' in t.upper() and await pg.locator('.gl.brand').count() == 4, 'Settings has My Spending, My Ledger, My Donation, My Card Limit and Cards on Home')
         await pg.click('[data-act="ledgerOpen"][data-v="behind"]')
         await pg.click('[data-act="donColor"]'); await pg.click('.ccc[data-c="champagne"]'); await tab(pg, 'home')
-        check(await pg.locator('.pk').count() == 2 and await pg.locator('.pk[data-v="donate"].k-champagne.lt-card').count() == 1, 'two cards show behind, the donation one in its color')
-        for k in ['donate', 'ledger', 'spend']:
+        check(await pg.locator('.pk').count() == 3 and await pg.locator('.pk[data-v="donate"].k-champagne.lt-card').count() == 1, 'three cards show behind, the donation one in its color')
+        for k in ['donate', 'ledger', 'limit', 'spend']:
             await pg.click(f'.pk[data-v="{k}"]', position={'x': 60, 'y': 14}); await pg.wait_for_timeout(700)
-            check(await pg.evaluate("window.__ms.ui.deck") == k and await pg.locator('.pk').count() == 2, f'tapping {k} brings it to the front')
+            check(await pg.evaluate("window.__ms.ui.deck") == k and await pg.locator('.pk').count() == 3, f'tapping {k} brings it to the front')
 
         print('8. Two devices')
         r = await pg.evaluate("""(() => {

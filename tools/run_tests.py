@@ -11,7 +11,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIVE = 'https://github.com/myspending/my-spending'
-TESTS = ['test_donation', 'test_security', 'test_prod', 'test_swap', 'test_ledger', 'test_update', 'test_theme', 'test_intros', 'test2', 'test3', 'test_sync', 'test_recover',
+TESTS = ['test_limit', 'test_donation', 'test_security', 'test_prod', 'test_swap', 'test_ledger', 'test_update', 'test_theme', 'test_intros', 'test2', 'test3', 'test_sync', 'test_recover',
          'test_upgrade_sync', 'test_two_iphones', 'test_splash', 'test_ipad', 'test_fit', 'test_periods_dec12', 'test_import', 'test_big', 'test_merge', 'test_cats']
 
 
