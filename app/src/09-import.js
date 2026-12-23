@@ -358,17 +358,31 @@ function buildRows(a) {
   out.sort((x, y) => x.ts - y.ts);
   return { rows: out, total, incomeSkipped, transfers, bad, signMode };
 }
+// English words count from their first letter, so "transportation" is not a sport and "business" is not a bus
 const ICON_GUESS = [
-  [/pharm|صيدل|دواء/i, 'pill'], [/doctor|medic|clinic|hospital|health|طبيب|علاج|مستشفى|صحة/i, 'steth'], [/gym|sport|fitness|رياضة|جيم/i, 'dumbbell'],
-  [/gift|هدي/i, 'gift'], [/kid|child|baby|school|اطفال|أطفال|طفل/i, 'baby'], [/rent|house|home|ايجار|إيجار|بيت|منزل/i, 'house'],
-  [/internet|wifi|انترنت|إنترنت/i, 'wifi'], [/phone|mobile|هاتف|موبايل|جوال/i, 'phone'], [/taxi|uber|careem|car|تكسي|تاكسي|سيارة/i, 'car'],
-  [/travel|trip|flight|سفر|طيران|رحلة/i, 'plane'], [/hotel|فندق/i, 'bed'], [/food|restaurant|lunch|dinner|مطعم|اكل|أكل|طعام/i, 'utensils'],
-  [/grocer|supermarket|market|سوبر|بقال|خضار/i, 'cart'], [/electric|كهرباء/i, 'zap'], [/water|ماء|مياه/i, 'droplet'], [/gas|غاز/i, 'flame'],
-  [/fuel|petrol|benzin|بنزين|وقود/i, 'fuel'], [/cloth|shirt|ملابس/i, 'shirt'], [/coffee|cafe|قهوة|كافيه/i, 'coffee'], [/shop|تسوق/i, 'bag'],
-  [/book|educat|course|study|تعليم|كتب|دراسة/i, 'book'], [/cinema|movie|fun|entertain|سينما|ترفيه/i, 'clapper'], [/pet|cat|dog|حيوان/i, 'paw'],
-  [/bill|فاتور/i, 'receipt'], [/bus|metro|train|مترو|قطار|باص/i, 'bus'], [/beauty|salon|hair|حلاق|صالون/i, 'scissors'], [/repair|fix|تصليح/i, 'wrench']
+  [/\bpharm|صيدل|دواء/i, 'pill'], [/\b(doctor|medic|clinic|hospital|health)|طبيب|علاج|مستشفى|صحة/i, 'steth'], [/\b(gym|sport|fitness)|رياضة|جيم/i, 'dumbbell'],
+  [/\bgift|هدي/i, 'gift'], [/\b(kid|child|baby|school)|اطفال|أطفال|طفل/i, 'baby'], [/\bparking|\bgarage|موقف|مواقف|كراج/i, 'parking'],
+  [/\b(hotel|hostel|accommodation|lodging|airbnb)|فندق|اقامة|إقامة|سكن/i, 'bed'], [/\b(rent|house|home)|ايجار|إيجار|بيت|منزل/i, 'house'],
+  [/\b(internet|wi-?fi)|انترنت|إنترنت/i, 'wifi'], [/\b(phone|mobile)|هاتف|موبايل|جوال/i, 'phone'], [/\b(taxi|uber|careem|cars?\b)|تكسي|تاكسي|سيارة/i, 'car'],
+  [/\b(travel|trip|flight)|سفر|طيران|رحلة/i, 'plane'], [/\b(food|restaurant|lunch|dinner)|مطعم|اكل|أكل|طعام/i, 'utensils'],
+  [/\b(grocer|super ?market|market)|سوبر|بقال|خضار/i, 'cart'], [/\belectric|كهرباء/i, 'zap'], [/\bwater|ماء|مياه/i, 'droplet'], [/\bgas\b|غاز/i, 'flame'],
+  [/\b(fuel|petrol|gasoline|benzin)|بنزين|وقود/i, 'fuel'], [/\b(cloth|shirt)|ملابس/i, 'shirt'], [/\b(coffee|cafe|café)|قهوة|كافيه/i, 'coffee'], [/\bshop|تسوق/i, 'bag'],
+  [/\b(book|educat|course|study)|تعليم|كتب|دراسة/i, 'book'], [/\b(cinema|movie|fun\b|entertain)|سينما|ترفيه/i, 'clapper'], [/\b(pets?\b|cats?\b|dogs?\b)|حيوان/i, 'paw'],
+  [/\bbill|فاتور/i, 'receipt'], [/\b(bus(es)?\b|metro|train\b|transport|transit)|مترو|قطار|باص|مواصلات|نقل/i, 'bus'], [/\b(beauty|salon|hair|barber)|حلاق|صالون/i, 'scissors'], [/\b(repair|fix)|تصليح/i, 'wrench']
 ];
 const guessIcon = name => { for (const [re, icon] of ICON_GUESS) if (re.test(name)) return icon; return 'tag'; };
+// once: categories that an earlier import left with the plain tag, or gave a wrong icon (transportation got the one for sports)
+function fixIcons() {
+  if (S.settings.iconFix) return;
+  S.settings.iconFix = true;
+  let n = 0;
+  for (const c of S.categories) {
+    if (c.icon !== 'tag' && !(c.icon === 'dumbbell' && /transport/i.test(c.name))) continue;
+    const g = guessIcon(c.name);
+    if (g !== c.icon && g !== 'tag') { c.icon = g; n++; }
+  }
+  if (n) persist(); else write();
+}
 // palette colors for new categories: unused colors first, the same in the preview and the import
 function newCatColors(n) {
   const used = new Set(S.categories.map(c => c.color)), out = [];

@@ -98,11 +98,14 @@ async def wait_sheet_gone(pg):
     await pg.wait_for_function("!document.querySelector('#layer .sheet')", timeout=5000)
 
 
+async def pick_cat(pg, cat):
+    if not await pg.locator(f'.ag[data-cat="{cat}"]').count(): await pg.click('.ag.more')      # not used lately: it waits under More
+    await pg.click(f'.ag[data-cat="{cat}"]')
 async def add_expense(pg, amount, cat, note=''):
     await pg.click('.tb-add')
     await pg.wait_for_selector('.sheet.full.shown')
     await keypad(pg, amount)
-    await pg.click(f'.ag[data-cat="{cat}"]')
+    await pick_cat(pg, cat)
     if note:
         await pg.fill('#note', note)
     await pg.click('#saveBtn')
@@ -321,6 +324,7 @@ async def main():
         print('4. new category from Add expense')
         await pg.click('.tb-add')
         await pg.wait_for_selector('.sheet.full.shown')
+        if await pg.locator('.ag.more').count(): await pg.click('.ag.more')
         await pg.click('.ag.new')
         await pg.wait_for_selector('#catName')
         await pg.fill('#catName', 'Travel')
@@ -341,6 +345,7 @@ async def main():
         print('5. categories manager')
         await tab(pg, 'settings')
         await pg.click('[data-act="categories"]')
+        await pg.click('[data-act="catSort"][data-v="mine"]')
         await pg.wait_for_selector('#catList')
         before = [c['id'] for c in (await st(pg))['categories']]
         h = await pg.query_selector('.cat-row:nth-child(1) [data-drag]')

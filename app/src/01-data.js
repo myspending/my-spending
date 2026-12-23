@@ -29,6 +29,7 @@ const defSettings = () => ({
   mainCurrency: 'EGP', favorites: ['EGP', 'USD', 'IQD'], recentCur: [],
   rateAuto: true, rates: null, manualRates: {},
   hiddenLooks: [], ledgerOpen: 'behind', ledgerLook: 'wallet', ledgerColor: 'black', cardRate: 1560, iqdMine: 0, iqd: null, personCard: 'card', swapAnim: 'rise', donColor: 'emerald',
+  catSort: 'use', iconFix: true,      // data from before 2.5.1 has no iconFix: see fixIcons
   gh: { owner: '', repo: 'my-spending-backup', path: 'my-spending-backup.json', auto: true, lastAt: null, lastError: '' },
   imports: []
 });
@@ -86,6 +87,8 @@ function normSettings(st) {
   d.changedAt = okWhen(st.changedAt);
   if (CARD_COLORS.some(c => c[0] === st.cardColor)) d.cardColor = st.cardColor;
   if (LOOKS.some(l => l[0] === st.look)) d.look = st.look;
+  if (st.catSort === 'mine') d.catSort = 'mine';
+  d.iconFix = !!st.iconFix;
   if (Array.isArray(st.hiddenLooks)) d.hiddenLooks = st.hiddenLooks.filter(k => k !== 'classic' && LOOKS.some(l => l[0] === k));
   if (st.ledgerOpen === 'swipe') d.ledgerOpen = 'swipe';
   if (['notebook', 'balance', 'tiles'].includes(st.ledgerLook)) d.ledgerLook = st.ledgerLook;
@@ -361,6 +364,44 @@ const catName = id => catById(id).name;
 const catGrad = c => { const p = PAL[c.color] || PAL[13]; return `--a:${p[0]};--b:${p[1]}`; };
 const catSolid = c => (PAL[c.color] || PAL[13])[1];
 const catLight = c => (PAL[c.color] || PAL[13])[0];
+/* ---------------- which categories come first when you add an expense ----------------
+ * "use": the ones used most in the last 2 months first, at most CAT_MAX. The others (not used for 2 months, or kept there by
+ *        hand) wait under More and come back by themselves when they are used.
+ * "mine": the order from Settings › Categories. Only the ones kept there by hand are under More. */
+const CAT_DAYS = 60, CAT_MAX = 11, CAT_FEW = 12;
+function catUse() {
+  const n = new Map(), last = new Map(), ever = new Set(), today = sod(Date.now());
+  let ref = 0, total = 0;
+  for (const p of S.periods) for (const it of p.items) { ever.add(it.cat); if (it.ts > ref) ref = it.ts; }
+  // counted back from the last expense, so nothing changes while the app is not used
+  const from = Math.min(sod(ref), today) - CAT_DAYS * DAY;
+  for (const p of S.periods) for (const it of p.items) {
+    if (it.ts < from) continue;
+    total++;
+    n.set(it.cat, (n.get(it.cat) || 0) + 1);
+    if (it.ts > (last.get(it.cat) || 0)) last.set(it.cat, it.ts);
+  }
+  return { n, last, ever, total };
+}
+// keep: a category that must be in the first list, because it is chosen now
+function catLists(keep) {
+  const u = catUse(), all = S.categories, open = all.filter(c => !c.hidden);
+  const byUse = (a, b) => (u.n.get(b.id) || 0) - (u.n.get(a.id) || 0) || (u.last.get(b.id) || 0) - (u.last.get(a.id) || 0);
+  let main, max = Infinity;
+  if (S.settings.catSort === 'mine') main = open;
+  else {
+    const sorted = open.slice().sort(byUse);       // the same use: the own order decides
+    if (u.total < CAT_FEW) main = sorted;          // too early to tell what is used
+    else {
+      const fresh = sorted.filter(c => !u.ever.has(c.id) && (c.u || 0) > Date.now() - 7 * DAY);      // just made
+      max = CAT_MAX;
+      main = sorted.filter(c => u.n.has(c.id)).slice(0, Math.max(0, max - fresh.length)).concat(fresh.slice(0, max));
+    }
+  }
+  const k = keep && !main.some(c => c.id === keep) && all.find(c => c.id === keep);
+  if (k) main = main.slice(0, max - 1).concat(k);
+  return { main, rest: all.filter(c => !main.includes(c)).sort(byUse), use: u };
+}
 function catIcon(id, size = 36, glyph = 19, r) {
   const c = catById(id);
   r = r == null ? Math.round(size * 0.29) : r;

@@ -48,16 +48,22 @@ PAGES.cardColor = () => {
     footNote('Changes the card on Home, in Details and in the PDF report. You can change it any time.');
 };
 
-/* categories manager with drag to reorder */
+/* categories: sorted by use, or in the own order (drag to reorder) */
 PAGES.categories = () => {
-  const used = {};
-  for (const p of S.periods) for (const it of p.items) used[it.cat] = (used[it.cat] || 0) + 1;
+  const mine = S.settings.catSort === 'mine', { main, rest, use } = catLists(), times = {};
+  for (const p of S.periods) for (const it of p.items) times[it.cat] = (times[it.cat] || 0) + 1;
+  const sub = c => {
+    const n = mine ? times[c.id] : use.n.get(c.id);
+    return (n ? `Used ${plural(n, 'time')}${mine ? '' : ' in 2 months'}` : !times[c.id] ? 'Not used yet' : 'Not used for 2 months') + (c.hidden ? ' · kept under More' : '');
+  };
+  const row = c => `<div class="row cat-row${mine && c.hidden ? ' dim' : ''}" data-id="${c.id}">
+      <button class="row-main" data-act="editCat" data-cat="${c.id}">${catIcon(c.id, 34, 18, 10)}<span class="row-b"><span class="row-t">${esc(c.name)}</span><span class="row-s">${sub(c)}</span></span>${mine ? '' : chev()}</button>
+      ${mine ? `<span class="drag" data-drag="1" aria-label="Drag to reorder">${ic('grip', 22, 2.4)}</span>` : ''}</div>`;
   return navBar('', `<button class="nb-i" data-act="newCat" aria-label="New category">${ic('plus', 24, 2.4)}</button>`) + bigTitle('Categories') +
-    `<p class="sub-t">Hold ${ic('grip', 14, 2.6)} and drag to reorder. Tap a category to rename it or change its icon and color.</p>
-    <div class="list" id="catList">${S.categories.map(c => `<div class="row cat-row${c.hidden ? ' dim' : ''}" data-id="${c.id}">
-      <button class="row-main" data-act="editCat" data-cat="${c.id}">${catIcon(c.id, 34, 18, 10)}<span class="row-b"><span class="row-t">${esc(c.name)}</span><span class="row-s">${used[c.id] ? `Used ${plural(used[c.id], 'time')}` : 'Not used yet'}${c.hidden ? ' · hidden' : ''}</span></span></button>
-      <span class="drag" data-drag="1" aria-label="Drag to reorder">${ic('grip', 22, 2.4)}</span></div>`).join('')}</div>` +
-    footNote('Hidden categories don’t show when you add an expense, but their old expenses stay.');
+    `<div class="seg">${[['use', 'Most used first'], ['mine', 'My order']].map(([k, l]) => `<button data-act="catSort" data-v="${k}" aria-pressed="${mine === (k === 'mine')}">${l}</button>`).join('')}</div>
+    <p class="sub-t cat-t">${mine ? `Hold ${ic('grip', 14, 2.6)} and drag to reorder. Tap a category to change it.` : 'What you use most comes first when you add an expense. What you haven’t used for 2 months waits under More, and comes back when you use it.'}</p>` +
+    (mine ? `<div class="list" id="catList">${S.categories.map(row).join('')}</div>` + footNote('A category you keep under More stays out of the first list. Its old expenses stay as they are.')
+      : `${groupLabel('In this order')}<div class="list">${main.map(row).join('')}</div>${rest.length ? `${groupLabel('Under More')}<div class="list">${rest.map(row).join('')}</div>` : ''}`);
 };
 let drag = null;
 function dragStart(e) {

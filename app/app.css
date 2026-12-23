@@ -516,6 +516,12 @@ button.chp:active{opacity:.6}
 .ag[aria-pressed="true"] .sq{box-shadow:0 0 0 2.5px var(--sbg),0 0 0 4.5px var(--ink)}
 .ag.new .sq{width:48px;height:48px;border-radius:14px;background:var(--scard);color:var(--ink);border:1.5px dashed #AEAEB2;box-shadow:none}
 .ag:active .sq{transform:scale(.94)}
+.ag.more .sq{width:48px;height:48px;border-radius:14px;background:var(--fill);color:var(--ink);box-shadow:none}
+.add-cats.big{grid-template-columns:repeat(4,1fr);row-gap:13px;padding:18px 14px 0}
+.add-cats.big .ag{font-size:12px}
+.add-cats.big .ag.new .sq,.add-cats.big .ag.more .sq{width:54px;height:54px;border-radius:16px}
+.ag-h{grid-column:1/-1;margin:8px 0 0;padding:14px 6px 0;border-top:1px solid var(--line);font-size:13px;font-weight:600;color:var(--sec)}
+.cat-t{padding-top:10px}
 .add-fields{display:flex;gap:8px;padding:14px 16px 0}
 .add-fields .field{height:46px}
 .field.grow{flex:1;min-width:0}
@@ -571,7 +577,7 @@ body.wide #view>.seg{max-width:440px;margin-left:16px}
 body.wide .ob{max-width:560px;margin:0 auto}
 body.wide .ccg{grid-template-columns:repeat(4,1fr)}
 body.wide .ccg .mini{height:84px}
-body.wide .add-cats{grid-template-columns:repeat(6,1fr)}
+body.wide .add-cats,body.wide .add-cats.big{grid-template-columns:repeat(6,1fr)}
 
 /* list on the left, details on the right */
 body.split-on #view{max-width:none;padding:0}

@@ -49,9 +49,14 @@ function openAdd(item, period, opts = {}) {
 function drawAddCats() {
   const a = addState, box = $('#addCats');
   if (!a || !box) return;
-  const list = S.categories.filter(c => !c.hidden || c.id === a.cat);
-  box.innerHTML = list.map(c => `<button class="ag" data-act="pickCat" data-cat="${c.id}" aria-pressed="${c.id === a.cat}">${catIcon(c.id, 48, 23)}<span>${esc(c.name)}</span></button>`).join('') +
-    `<button class="ag new" data-act="newCat" data-from="add"><span class="sq">${ic('plus', 22, 2.2)}</span><span>New</span></button>`;
+  const { main, rest } = catLists(a.cat), big = main.length < 12;       // with More or New: 3 rows of 4
+  const tile = c => `<button class="ag" data-act="pickCat" data-cat="${c.id}" aria-pressed="${c.id === a.cat}">${catIcon(c.id, big ? 54 : 48, big ? 26 : 23)}<span>${esc(c.name)}</span></button>`;
+  const add = `<button class="ag new" data-act="newCat" data-from="add"><span class="sq">${ic('plus', 22, 2.2)}</span><span>New</span></button>`;
+  const more = `<button class="ag more" data-act="catMore" aria-label="More categories"><span class="sq">${ic('more', 24, 2.6)}</span><span>More</span></button>`;
+  box.classList.toggle('big', big);
+  box.innerHTML = main.map(tile).join('') + (!rest.length ? add : !a.more ? more : `<p class="ag-h">More categories</p>${rest.map(tile).join('')}${add}`);
+  // a long name gets smaller letters before it is cut
+  for (const el of $$('.ag>span:last-child', box)) for (let px = big ? 12 : 11.5; el.scrollWidth > el.clientWidth && px > 9; px -= .5) el.style.fontSize = px - .5 + 'px';
 }
 function resolveRate() {
   const a = addState, p = byId(a.pid);
@@ -229,8 +234,8 @@ function openCatSheet(id, from) {
     <p class="gl">Name</p><div class="list"><input id="catName" class="field in-list" type="text" maxlength="30" dir="auto" autocomplete="off" placeholder="e.g. Travel" value="${esc(e.name)}"></div>
     <p class="gl">Color</p><div class="dots">${PAL.map((x, i) => `<button class="dot" data-act="catColor" data-i="${i}" style="background:linear-gradient(180deg,${x[0]},${x[1]})" aria-label="Color ${i + 1}"></button>`).join('')}</div>
     <p class="gl">Icon</p><div class="igr">${CAT_ICONS.map(n => `<button class="ig" data-act="catIcon" data-i="${n}" aria-label="${n}">${ic(n, 21, 1.9)}</button>`).join('')}</div>
-    ${c ? `<div class="list mt"><div class="row set"><span class="row-b"><span class="row-t">Show in Add expense</span></span>${toggle(!e.hidden, 'catHide')}</div></div>
-      ${c.id !== 'other' ? `<button class="btn red mt" data-act="catDelete">${ic('trash', 18, 2)}Delete category</button><p class="fn center">${count ? `Its ${plural(count, 'expense')} will move to Other.` : 'It has no expenses.'}</p>` : '<p class="fn center">“Other” can’t be deleted. You can rename it.</p>'}` : '<p class="fn">You can rename, recolor or reorder it any time in Settings › Categories.</p>'}`, { kind: 'cat', tall: true, cls: 'fit' });
+    ${c ? `${c.id !== 'other' ? `<div class="list mt"><div class="row set"><span class="row-b"><span class="row-t">Keep under More</span><span class="row-s">Not in the first list when you add an expense</span></span>${toggle(e.hidden, 'catHide')}</div></div>` : ''}
+      ${c.id !== 'other' ? `<button class="btn red mt" data-act="catDelete">${ic('trash', 18, 2)}Delete category</button><p class="fn center">${count ? `Its ${plural(count, 'expense')} will move to Other.` : 'It has no expenses.'}</p>` : '<p class="fn center">“Other” can’t be deleted. You can rename it.</p>'}` : '<p class="fn">You can change it any time in Settings › Categories.</p>'}`, { kind: 'cat', tall: true, cls: 'fit' });
   drawCatPrev();
 }
 function drawCatPrev() {
@@ -260,7 +265,7 @@ function saveCat() {
   }
   persist();
   closeSheet();
-  if (e.from === 'add' && addState) { addState.cat = id; drawAddCats(); updateAdd(); }
+  if (e.from === 'add' && addState) { addState.cat = id; addState.more = false; drawAddCats(); updateAdd(); }
   else { refresh(); toast(e.id ? 'Category saved' : `“${name}” added`); }
   if (!e.id && e.from !== 'add') withUndo(`“${name}” added`, before);
 }

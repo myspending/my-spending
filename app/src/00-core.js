@@ -6,9 +6,9 @@
 // never run inside another page: it could be used to trick you into tapping things here
 if (window.top !== window.self) { document.documentElement.innerHTML = '<body><p style="font:17px system-ui;padding:24px">Open My Spending in its own window.</p></body>'; return; }
 
-const VERSION = '2.5.0';
+const VERSION = '2.5.1';
 const RELEASED = '';   // the day this version was made (filled in by the build)
-const NOTES = 'New card: My Donation. Start a period and add what you give, in any currency. The total shows with its value in USD and IQD. End a period and a new one starts; old ones stay saved.|Home now has three cards: swipe, or tap a card behind, to move between My Spending, My Ledger and My Donation. Their settings are in Settings > Cards on Home.|Safer sync: what you add on one device is kept even if another device just removed its period or book, and a wrong clock on one device cannot undo newer changes.|Security: the app runs only its own code, checks every backup file, synced copy and app file before using it, and talks only to GitHub and the rate sites.|GitHub sync stops and tells you if your backup repository ever becomes public. Erase all data now removes every leftover copy.|Expenses in Iraqi dinar are now converted at the market rate, or at your own rate if you set one.|Fixed: the rate box in Exchange rates, the Connected line in Backup and sync, and the category color dots were not drawn right.';   // what is new in this version, one line per |
+const NOTES = 'Categories sort themselves when you add an expense: what you use most comes first. What you have not used for 2 months waits under More, and comes back when you use it.|Prefer your own order? Settings > Categories > My order.|Clearer icons for categories that came from an import, like Transportation and Parking.';   // what is new in this version, one line per |
 const KEY = 'myspending.data.v1';          // same key as 1.0, so existing data is found and upgraded
 const UIKEY = 'myspending.ui.v1';
 const TOKKEY = 'myspending.github.token';  // GitHub token: kept on this iPhone only, never exported
@@ -87,6 +87,7 @@ const P = {
   package: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/>',
   plane: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
   bed: '<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/>',
+  parking: '<circle cx="12" cy="12" r="10"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>',
   bus: '<path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>',
   train: '<path d="M8 3.1V7a4 4 0 0 0 8 0V3.1"/><path d="m9 15-1-1"/><path d="m15 15 1-1"/><path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z"/><path d="m8 19-2 3"/><path d="m16 19 2 3"/>',
   bike: '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>',
@@ -126,7 +127,7 @@ const P = {
 };
 // icons a category can use (order shown in the icon picker)
 const CAT_ICONS = ['cart', 'utensils', 'fuel', 'coffee', 'car', 'bag', 'receipt', 'pill', 'clapper', 'book', 'house', 'package',
-  'plane', 'bed', 'bus', 'train', 'bike', 'gift', 'shirt', 'heart', 'baby', 'paw', 'dumbbell', 'scissors', 'wrench', 'hammer',
+  'plane', 'bed', 'bus', 'train', 'bike', 'parking', 'gift', 'shirt', 'heart', 'baby', 'paw', 'dumbbell', 'scissors', 'wrench', 'hammer',
   'wifi', 'phone', 'laptop', 'tv', 'music', 'game', 'camera', 'ticket', 'wine', 'apple', 'zap', 'droplet', 'flame', 'umbrella',
   'briefcase', 'grad', 'steth', 'bank', 'card', 'piggy', 'key', 'pin', 'smile', 'globe', 'tag', 'coins'];
 const svg = (paths, size = 20, sw = 2, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;

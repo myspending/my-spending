@@ -47,7 +47,7 @@ python3 tools/run_tests.py             # build and run everything (about 15 minu
 python3 tools/run_tests.py test_prod   # one test
 ```
 
-To release: raise `VERSION` and rewrite `NOTES` in **both** `app/src/00-core.js` and `app/sw.js` (parts are separated by `|`), build, run all tests, copy **all** files of `dist/My Spending/` over the files on branch `main` (unchanged: `sw.js` holds their checksums), commit, push. The user then taps Settings › Check for updates. `tests/old/` is a copy of the version that was live before (made by `run_tests.py`); delete it after each release so the update test starts from the new one.
+To release: raise `VERSION` and rewrite `NOTES` in **both** `app/src/00-core.js` and `app/sw.js` (parts are separated by `|`), build, run all tests, copy **all** files of `dist/My Spending/` over the files on branch `main` (unchanged: `sw.js` holds their checksums), commit, push. Then commit the source on `dev`, and push the same commit as a branch `source-<version>` (`source-2.5.1`). The user taps Settings › Check for updates. `tests/old/` is the test build of the version that is live (made by `run_tests.py` from that branch); delete it after each release so the update test starts from the new one.
 
 It is all static files, so any static host works (`_headers` adds a few security headers on Netlify and Cloudflare Pages; GitHub Pages ignores it). A new address means a new empty app on the phone: save a backup file first and restore it there (data belongs to the address).
 
@@ -57,7 +57,7 @@ Everything is one JSON object in `localStorage['myspending.data.v1']`:
 
 ```
 { v: 2, createdAt,
-  categories: [{ id, name, icon, color, hidden, u }],
+  categories: [{ id, name, icon, color, hidden (= kept under More), u }],
   periods: [{ id, name, start, end | null, currency, u, items: [{ id, amt, cat, note, ts, c, u, oc?, oa?, rate?, fx?, imp? }] }],
   ledger: { books: [{ id, name, col, c, end?, u }], entries: [{ id, b, dir: 'out'|'in', amt, cur, note, ts, c, paid?, pd?, u }] },
   don: { periods: [ same as periods; items have no cat ] },
@@ -97,7 +97,7 @@ Known limits: the data is kept in `localStorage`, which holds about 5 MB (more t
 
 ## Tests
 
-`test_donation` My Donation · `test_security` hostile files and synced data, token, exports, erase, embedding · `test_prod` the published build with the policy on, main flows, offline · `test_ledger`, `test_swap` ledger and cards · `test_update` the update button, also when it is interrupted or a version damages data · `test_sync`, `test_two_iphones`, `test_upgrade_sync`, `test_recover` sync and recovery · `test2`, `test3` spending, periods, PDF, import · `test_import` files shaped like exports of other apps · `test_big` years of data · `test_merge` random changes on several devices, synced in random order: they must agree and nothing may be lost · `test_theme`, `test_intros`, `test_splash`, `test_ipad`, `test_fit`, `test_periods_dec12`.
+`test_donation` My Donation · `test_security` hostile files and synced data, token, exports, erase, embedding · `test_prod` the published build with the policy on, main flows, offline · `test_ledger`, `test_swap` ledger and cards · `test_update` the update button, also when it is interrupted or a version damages data · `test_sync`, `test_two_iphones`, `test_upgrade_sync`, `test_recover` sync and recovery · `test2`, `test3` spending, periods, PDF, import · `test_import` files shaped like exports of other apps · `test_big` years of data · `test_cats` the order of the categories · `test_merge` random changes on several devices, synced in random order: they must agree and nothing may be lost · `test_theme`, `test_intros`, `test_splash`, `test_ipad`, `test_fit`, `test_periods_dec12`.
 
 They run in Chrome sized like an iPhone. `tests/webkit_check.py` (needs a Linux WebKit, see its first lines) runs the published build in WebKit, the engine that Safari uses; run it before every release. Neither is a real iPhone.
 

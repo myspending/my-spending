@@ -117,9 +117,7 @@ function openFilter(prev) {
 function drawFilter() {
   const f = filt, box = $('#filtBody');
   if (!f || !box) return;
-  const used = new Set();
-  for (const p of S.periods) for (const it of p.items) used.add(it.cat);
-  const cats = S.categories.filter(c => used.has(c.id) || !c.hidden);
+  const { main, rest, use } = catLists(), cats = main.concat(rest).filter(c => use.ever.has(c.id) || !c.hidden);
   box.innerHTML = `<p class="gl">Time frame</p><div class="chips">${PRESETS.map(([k, l]) => `<button class="chp" data-act="filtPreset" data-k="${k}" aria-pressed="${f.preset === k}">${l}</button>`).join('')}</div>
     <p class="gl">${f.preset === 'custom' ? 'Custom dates' : 'Dates'}</p><div class="list">
       <label class="row set"><span class="row-b"><span class="row-t">From</span></span><input id="fFrom" class="date-in" type="date" max="${dateKey(Date.now())}" value="${dateKey(f.from)}"></label>

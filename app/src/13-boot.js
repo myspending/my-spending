@@ -175,7 +175,20 @@ const A = {
     }, { title: 'Currency' });
   },
   pickCur(el) { const e = topSheet(); const fn = e && e.onPick; closeSheet(e); if (fn) fn(el.dataset.code); },
-  pickCat(el) { if (!addState) return; addState.cat = el.dataset.cat; updateAdd(); },
+  pickCat(el) {
+    if (!addState) return;
+    addState.cat = el.dataset.cat;
+    if (addState.more) { addState.more = false; drawAddCats(); }      // the chosen one is in the first list now
+    updateAdd();
+  },
+  catMore() {
+    if (!addState) return;
+    addState.more = true;
+    drawAddCats();
+    const box = $('.add-scroll'), h = $('#addCats .ag-h');
+    if (box && h) box.scrollTo({ top: box.scrollTop + h.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: 'smooth' });
+  },
+  catSort(el) { S.settings.catSort = el.dataset.v; write(); refresh(); },
   newCat(el) { openCatSheet(null, el.dataset.from || 'manage'); },
   when() { if (addState) openWhen(); },
   whenQuick(el) {
@@ -234,8 +247,8 @@ const A = {
   catHide(el) {
     if (!catEdit) return;
     catEdit.hidden = !catEdit.hidden;
-    el.classList.toggle('on', !catEdit.hidden);
-    el.setAttribute('aria-checked', String(!catEdit.hidden));
+    el.classList.toggle('on', catEdit.hidden);
+    el.setAttribute('aria-checked', String(catEdit.hidden));
   },
   catSave() { saveCat(); },
   catDelete() { deleteCat(); },
@@ -1124,6 +1137,7 @@ function splashPreview() {
 function boot() {
   S = load();
   shadow = signatures(S);
+  if (S.periods.length) fixIcons();
   if (!S.periods.length) ob.currency = S.settings.mainCurrency || 'EGP';
   buildTabbar();
   render();
@@ -1142,7 +1156,7 @@ function boot() {
 window.__ms = {
   get state() { return S; }, set state(v) { S = normalize(v); shadow = signatures(S); write(true); render(); },
   render, refresh, version: VERSION, A, go, openAdd, mergeStates, syncSig, refreshIqd, fxFor, normalize, stats, rangeData, parseCSV, analyze, buildRows, parseDateStr, parseAmount, importFile, getRate,
-  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, latestInfo, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, persistNow() { persist(); refresh(); }, donSums, donCur, safeId, ghPut
+  get ui() { return ui; }, get wide() { return { wide: isWide(), split: inSplit }; }, get importState() { return importState; }, safetyLoad, latestVersion, latestInfo, newerVersion, get gh() { return { busy: !!ghRun, dirty: ghDirty }; }, ghFlush, ghSync, guessIcon, persistNow() { persist(); refresh(); }, donSums, donCur, safeId, ghPut
 };
 Object.defineProperty(ui, 'ledger', { get() { return ui.deck === 'ledger'; }, set(v) { ui.deck = v ? 'ledger' : 'spend'; } });   // the older tests' name for it
 /* END TEST HOOK */
